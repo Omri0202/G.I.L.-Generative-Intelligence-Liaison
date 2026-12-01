@@ -24,6 +24,10 @@ data/hand_landmarker.task
 # Face recognition data (personal biometric data -- never commit)
 data/face_db/
 data/face_embeddings.json
+data/face_learned.json
+
+# Live face mesh files for the scanner (re-downloadable)
+data/face_tracker/
 
 # Auth tokens / browser session data -- never commit
 data/.spotify_cache

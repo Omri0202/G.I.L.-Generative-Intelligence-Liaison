@@ -7,13 +7,14 @@
 <style>
 /* ═══════════════════════════════════════════════════════════════════════════
    G.I.L. BIOMETRIC SCAN
-   A JARVIS-style identity check: live camera, a facial mesh that locks on, and
-   telemetry panels that actually report what the recogniser is doing rather
-   than looping decorative noise.
+   A live camera, a real face mesh traced over it (478 points from MediaPipe,
+   every frame, in the browser), and telemetry panels that report what the
+   recogniser is actually doing. Restraint is the point: hairline geometry,
+   one accent colour, motion that eases rather than flickers.
    ═══════════════════════════════════════════════════════════════════════════ */
 :root{
   --cyan:#5CE1FF; --cyan-dim:#1B7A94; --deep:#05070D;
-  --grid:rgba(92,225,255,.07); --ok:#5CFFB0; --warn:#FFB44C; --bad:#FF5C7A;
+  --grid:rgba(92,225,255,.05); --ok:#5CFFB0; --warn:#FFB44C; --bad:#FF5C7A;
   --mono:"SF Mono",'Cascadia Mono',Consolas,'Roboto Mono',monospace;
 }
 *{margin:0;padding:0;box-sizing:border-box;}
@@ -22,46 +23,50 @@ html,body{height:100%;overflow:hidden;background:var(--deep);color:var(--cyan);
 
 #stage{position:fixed;inset:0;display:grid;place-items:center;}
 
-/* ── the camera, treated as a surveillance feed ── */
+/* ── the camera ── */
 #cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
   transform:scaleX(-1);              /* mirror: people expect a mirror */
-  filter:contrast(1.12) saturate(.72) brightness(.82);}
+  filter:contrast(1.06) saturate(.62) brightness(.74);
+  transition:filter 1.1s cubic-bezier(.2,.7,.2,1),opacity 1.1s ease;}
+body.confirmed #cam{filter:contrast(1.02) saturate(.3) brightness(.26) blur(5px);}
 #fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
 
-/* atmosphere: vignette + scanline texture + a slow drifting grid */
+/* atmosphere: vignette + a faint grid, kept well behind the mesh */
 .vignette{position:absolute;inset:0;pointer-events:none;
-  background:radial-gradient(120% 90% at 50% 45%,transparent 38%,rgba(3,6,12,.55) 72%,#03060C 100%);}
-.scanlines{position:absolute;inset:0;pointer-events:none;opacity:.35;
+  background:radial-gradient(120% 90% at 50% 45%,transparent 40%,rgba(3,6,12,.55) 72%,#03060C 100%);}
+.scanlines{position:absolute;inset:0;pointer-events:none;opacity:.18;
   background:repeating-linear-gradient(to bottom,rgba(92,225,255,.045) 0 1px,transparent 1px 3px);}
-.gridbg{position:absolute;inset:-40%;pointer-events:none;opacity:.55;
+.gridbg{position:absolute;inset:-40%;pointer-events:none;opacity:.4;
   background-image:linear-gradient(var(--grid) 1px,transparent 1px),
                    linear-gradient(90deg,var(--grid) 1px,transparent 1px);
   background-size:46px 46px;
-  animation:drift 26s linear infinite;}
+  animation:drift 40s linear infinite;}
 @keyframes drift{to{transform:translate(46px,46px);}}
 
-/* the sweep that reads as "scanning" */
-.sweep{position:absolute;left:0;right:0;height:34vh;pointer-events:none;opacity:0;
-  background:linear-gradient(to bottom,transparent,rgba(92,225,255,.13) 45%,
-             rgba(92,225,255,.30) 50%,rgba(92,225,255,.13) 55%,transparent);
-  box-shadow:0 0 60px rgba(92,225,255,.25);}
-body.scanning .sweep{opacity:1;animation:sweep 2.4s cubic-bezier(.45,0,.55,1) infinite;}
-@keyframes sweep{0%{top:-34vh}100%{top:100%}}
+/* the full-screen sweep reads as "looking for you"; once a face is being
+   traced the mesh carries its own scan, so this steps aside */
+.sweep{position:absolute;left:0;right:0;height:30vh;pointer-events:none;opacity:0;
+  background:linear-gradient(to bottom,transparent,rgba(92,225,255,.08) 45%,
+             rgba(92,225,255,.2) 50%,rgba(92,225,255,.08) 55%,transparent);
+  transition:opacity .6s ease;}
+body.scanning .sweep{opacity:.8;animation:sweep 3.2s cubic-bezier(.45,0,.55,1) infinite;}
+body.scanning.tracking .sweep,body.confirmed .sweep{opacity:0;}
+@keyframes sweep{0%{top:-30vh}100%{top:100%}}
 
 /* ── HUD chrome ── */
 .hud{position:absolute;pointer-events:none;letter-spacing:.14em;
   text-transform:uppercase;font-size:10.5px;opacity:0;
-  animation:fadein .5s ease forwards;}
+  animation:fadein .6s ease forwards;transition:opacity .6s;}
 @keyframes fadein{to{opacity:1}}
 .hud.tl{top:26px;left:28px;} .hud.tr{top:26px;right:28px;text-align:right;}
 .hud.bl{bottom:26px;left:28px;} .hud.br{bottom:26px;right:28px;text-align:right;}
 .hud .k{color:var(--cyan-dim);}
-.hud .v{color:var(--cyan);text-shadow:0 0 12px rgba(92,225,255,.55);}
+.hud .v{color:var(--cyan);text-shadow:0 0 10px rgba(92,225,255,.45);}
 .hud .row{margin:3px 0;white-space:nowrap;}
 
-/* corner brackets — the frame that says "targeting" */
-.corner{position:absolute;width:56px;height:56px;border:2px solid var(--cyan);
-  opacity:.55;filter:drop-shadow(0 0 8px rgba(92,225,255,.6));}
+/* corner brackets — the frame of the screen */
+.corner{position:absolute;width:48px;height:48px;border:1.5px solid var(--cyan);
+  opacity:.42;filter:drop-shadow(0 0 6px rgba(92,225,255,.45));transition:opacity .6s;}
 .corner.tl{top:18px;left:18px;border-right:0;border-bottom:0;}
 .corner.tr{top:18px;right:18px;border-left:0;border-bottom:0;}
 .corner.bl{bottom:18px;left:18px;border-right:0;border-top:0;}
@@ -69,19 +74,20 @@ body.scanning .sweep{opacity:1;animation:sweep 2.4s cubic-bezier(.45,0,.55,1) in
 
 /* ── telemetry panels ── */
 .panel{position:absolute;width:225px;padding:13px 15px;pointer-events:none;
-  background:linear-gradient(160deg,rgba(6,16,26,.82),rgba(4,10,18,.62));
-  border:1px solid rgba(92,225,255,.22);
-  border-left:2px solid var(--cyan);
-  box-shadow:0 0 34px rgba(0,0,0,.55), inset 0 0 26px rgba(92,225,255,.05);
-  backdrop-filter:blur(7px);opacity:0;transform:translateX(-14px);
-  animation:slidein .6s .25s cubic-bezier(.2,.8,.3,1) forwards;}
-.panel.right{right:28px;border-left:1px solid rgba(92,225,255,.22);
-  border-right:2px solid var(--cyan);transform:translateX(14px);}
+  background:linear-gradient(160deg,rgba(6,16,26,.78),rgba(4,10,18,.58));
+  border:1px solid rgba(92,225,255,.18);
+  border-left:1.5px solid var(--cyan);
+  box-shadow:0 0 30px rgba(0,0,0,.5), inset 0 0 24px rgba(92,225,255,.04);
+  backdrop-filter:blur(8px);opacity:0;transform:translateX(-14px);
+  animation:slidein .7s .25s cubic-bezier(.2,.8,.3,1) forwards;
+  transition:opacity .6s;}
+.panel.right{right:28px;border-left:1px solid rgba(92,225,255,.18);
+  border-right:1.5px solid var(--cyan);transform:translateX(14px);}
 .panel.left{left:28px;}
 .panel.p1{top:15%;} .panel.p2{bottom:16%;}
 @keyframes slidein{to{opacity:1;transform:translateX(0);}}
 .panel h4{font-size:9.5px;letter-spacing:.2em;color:var(--cyan);margin-bottom:9px;
-  padding-bottom:6px;border-bottom:1px solid rgba(92,225,255,.16);font-weight:600;}
+  padding-bottom:6px;border-bottom:1px solid rgba(92,225,255,.14);font-weight:600;}
 .panel .line{display:flex;justify-content:space-between;gap:10px;font-size:10px;
   margin:5px 0;color:var(--cyan-dim);letter-spacing:.05em;}
 .panel .line b{color:var(--cyan);font-weight:500;}
@@ -89,71 +95,80 @@ body.scanning .sweep{opacity:1;animation:sweep 2.4s cubic-bezier(.45,0,.55,1) in
 /* little signal bars that respond to real confidence */
 .bars{display:flex;gap:2.5px;align-items:flex-end;height:26px;margin-top:9px;}
 .bars i{flex:1;background:linear-gradient(to top,var(--cyan-dim),var(--cyan));
-  opacity:.32;border-radius:1px;transition:height .25s ease,opacity .25s ease;height:20%;}
+  opacity:.28;border-radius:1px;transition:height .3s ease,opacity .3s ease;height:20%;}
+
+/* the chrome recedes once you're in, so the greeting has the screen */
+body.confirmed .panel,body.confirmed .hud,body.confirmed .corner{opacity:0 !important;}
 
 /* ── centre status ── */
 .status{position:absolute;bottom:12%;left:50%;transform:translateX(-50%);
-  text-align:center;pointer-events:none;width:min(560px,88vw);}
-.status .big{font-size:clamp(19px,3.1vw,32px);letter-spacing:.3em;
-  text-transform:uppercase;text-shadow:0 0 26px rgba(92,225,255,.6);
-  transition:color .35s;}
+  text-align:center;pointer-events:none;width:min(560px,88vw);transition:opacity .5s;}
+.status .big{font-size:clamp(18px,2.8vw,30px);letter-spacing:.3em;
+  text-transform:uppercase;text-shadow:0 0 22px rgba(92,225,255,.5);
+  transition:color .45s,text-shadow .45s;}
 .status .sub{margin-top:9px;font-size:11px;letter-spacing:.24em;
-  color:var(--cyan-dim);text-transform:uppercase;min-height:15px;}
-body.confirmed .status .big{color:var(--ok);text-shadow:0 0 34px rgba(92,255,176,.75);}
-body.denied .status .big{color:var(--bad);text-shadow:0 0 34px rgba(255,92,122,.7);}
+  color:var(--cyan-dim);text-transform:uppercase;min-height:15px;transition:opacity .3s;}
+body.locked .status .big{color:var(--ok);text-shadow:0 0 26px rgba(92,255,176,.55);}
+body.denied .status .big{color:var(--bad);text-shadow:0 0 26px rgba(255,92,122,.5);}
+body.confirmed .status{opacity:0;}
 
 /* the greeting that replaces the status on success */
-.greet{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) scale(.94);
-  text-align:center;opacity:0;pointer-events:none;transition:opacity .7s,transform .7s;}
-body.confirmed .greet{opacity:1;transform:translate(-50%,-50%) scale(1);}
-.greet .hi{font-size:clamp(30px,6vw,64px);letter-spacing:.12em;color:#EAFBFF;
-  text-shadow:0 0 46px rgba(92,255,176,.55);}
-.greet .tag{margin-top:12px;font-size:11.5px;letter-spacing:.34em;color:var(--ok);
-  text-transform:uppercase;}
-body.confirmed #fx,body.confirmed .sweep{opacity:0;transition:opacity .6s;}
-
-/* success ring burst */
-.burst{position:absolute;top:50%;left:50%;width:220px;height:220px;margin:-110px 0 0 -110px;
-  border:2px solid var(--ok);border-radius:50%;opacity:0;pointer-events:none;}
-body.confirmed .burst{animation:burst 1.1s cubic-bezier(.2,.7,.3,1) forwards;}
-@keyframes burst{0%{opacity:.9;transform:scale(.35)}100%{opacity:0;transform:scale(2.6)}}
+.greet{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  text-align:center;opacity:0;pointer-events:none;
+  transition:opacity .9s cubic-bezier(.2,.7,.2,1) .15s;}
+body.confirmed .greet{opacity:1;}
+.greet .hi{font-size:clamp(28px,5.4vw,58px);font-weight:300;color:#EAFBFF;
+  letter-spacing:.32em;text-shadow:0 0 40px rgba(92,255,176,.35);
+  transition:letter-spacing 1.4s cubic-bezier(.2,.7,.2,1) .1s;}
+body.confirmed .greet .hi{letter-spacing:.12em;}
+.greet .rule{width:0;height:1px;margin:18px auto 0;
+  background:linear-gradient(90deg,transparent,var(--ok),transparent);
+  transition:width 1.1s cubic-bezier(.2,.7,.2,1) .35s;}
+body.confirmed .greet .rule{width:min(320px,60vw);}
+.greet .tag{margin-top:14px;font-size:11px;letter-spacing:.38em;color:var(--ok);
+  text-transform:uppercase;opacity:0;transition:opacity .8s ease .6s;}
+body.confirmed .greet .tag{opacity:.9;}
 
 .err{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
   text-align:center;max-width:76vw;display:none;}
 body.error .err{display:block;}
 body.error .status,body.error .panel{opacity:.25;}
 .err .msg{font-size:13px;letter-spacing:.1em;color:var(--warn);line-height:1.7;}
-.blink{animation:blink 1.15s steps(2,end) infinite;}
-@keyframes blink{50%{opacity:.28}}
+.blink{animation:blink 1.6s ease-in-out infinite;}
+@keyframes blink{50%{opacity:.3}}
 
 /* always leave a way past the camera — biometrics must never be the only door */
 #skip{position:absolute;bottom:34px;left:50%;transform:translateX(-50%);
   padding:10px 22px;font-family:var(--mono);font-size:11px;letter-spacing:.18em;
   text-transform:uppercase;cursor:pointer;color:var(--cyan);
-  background:rgba(8,20,32,.6);border:1px solid rgba(92,225,255,.32);
+  background:rgba(8,20,32,.55);border:1px solid rgba(92,225,255,.28);
   border-radius:3px;backdrop-filter:blur(6px);transition:all .18s;}
-#skip:hover{background:rgba(92,225,255,.14);border-color:var(--cyan);
-  box-shadow:0 0 22px rgba(92,225,255,.3);}
+#skip:hover{background:rgba(92,225,255,.12);border-color:var(--cyan);
+  box-shadow:0 0 18px rgba(92,225,255,.25);}
 body.confirmed #skip{opacity:0;pointer-events:none;transition:opacity .4s;}
+
+@media (prefers-reduced-motion: reduce){
+  .gridbg,.sweep{animation:none !important;}
+}
 </style>
 </head>
 <body class="booting">
 
 <div id="stage">
   <video id="cam" autoplay muted playsinline></video>
-  <canvas id="fx"></canvas>
 
   <div class="gridbg"></div>
   <div class="scanlines"></div>
   <div class="vignette"></div>
   <div class="sweep"></div>
+  <canvas id="fx"></canvas>
 
   <div class="corner tl"></div><div class="corner tr"></div>
   <div class="corner bl"></div><div class="corner br"></div>
 
   <div class="hud tl">
     <div class="row"><span class="k">SYS </span><span class="v">G.I.L. // BIOMETRIC</span></div>
-    <div class="row"><span class="k">MOD </span><span class="v">FACE-ID v2</span></div>
+    <div class="row"><span class="k">MOD </span><span class="v">FACE-ID v3</span></div>
   </div>
   <div class="hud tr">
     <div class="row"><span class="k">SESSION </span><span class="v" id="sid">—</span></div>
@@ -176,7 +191,7 @@ body.confirmed #skip{opacity:0;pointer-events:none;transition:opacity .4s;}
 
   <div class="panel left p2">
     <h4>Match Confidence</h4>
-    <div class="line"><span>Score</span><b id="pConf">0.00</b></div>
+    <div class="line"><span>Score</span><b id="pConf">0.000</b></div>
     <div class="bars" id="bars"></div>
   </div>
 
@@ -191,7 +206,7 @@ body.confirmed #skip{opacity:0;pointer-events:none;transition:opacity .4s;}
   <div class="panel right p2">
     <h4>Identity</h4>
     <div class="line"><span>Subject</span><b id="pName">unknown</b></div>
-    <div class="line"><span>Status</span><b id="pStat">scanning</b></div>
+    <div class="line"><span id="pStatK">Status</span><b id="pStat">scanning</b></div>
   </div>
 
   <div class="status">
@@ -199,10 +214,10 @@ body.confirmed #skip{opacity:0;pointer-events:none;transition:opacity .4s;}
     <div class="sub" id="statusSub">bringing the optical sensor online</div>
   </div>
 
-  <div class="burst"></div>
   <div class="greet">
     <div class="hi" id="greetName">—</div>
-    <div class="tag">Identity confirmed</div>
+    <div class="rule"></div>
+    <div class="tag" id="greetTag">Identity confirmed</div>
   </div>
 
   <div class="err">
@@ -217,15 +232,20 @@ body.confirmed #skip{opacity:0;pointer-events:none;transition:opacity .4s;}
 const $ = id => document.getElementById(id);
 const cam = $("cam"), fx = $("fx"), ctx = fx.getContext("2d");
 
-let W = 0, H = 0, frames = 0, locked = false, finished = false;
-let box = null;              // {x,y,w,h} in video coords, from the recogniser
-let boxSmooth = null;        // eased toward `box` so the reticle doesn't jitter
-let conf = 0, t0 = Date.now();
+const SCAN_MODE = new URLSearchParams(location.search).get("mode") || "identify";
+const ENROLL = SCAN_MODE === "enroll";
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let W = 0, H = 0, DPR = 1, frames = 0, finished = false;
+let box = null;              // {x,y,w,h} device px, from the server's detector (fallback)
+let boxSmooth = null;
+let conf = 0;
 
 /* ── canvas sizing ── */
 function resize() {
-  W = fx.width = innerWidth * devicePixelRatio;
-  H = fx.height = innerHeight * devicePixelRatio;
+  DPR = devicePixelRatio || 1;
+  W = fx.width = Math.round(innerWidth * DPR);
+  H = fx.height = Math.round(innerHeight * DPR);
   fx.style.width = innerWidth + "px";
   fx.style.height = innerHeight + "px";
 }
@@ -236,150 +256,280 @@ const bars = $("bars");
 for (let i = 0; i < 22; i++) bars.appendChild(document.createElement("i"));
 const barEls = [...bars.children];
 
-function clock() {
-  const d = new Date();
-  $("clock").textContent = d.toTimeString().slice(0, 8);
-}
+function clock() { $("clock").textContent = new Date().toTimeString().slice(0, 8); }
 setInterval(clock, 1000); clock();
 $("sid").textContent = Math.random().toString(16).slice(2, 8).toUpperCase();
 
-/* ═══ the overlay: a face mesh that locks to the detected box ═══ */
-// Procedural, not decorative-random: the node lattice is seeded per-face so it
-// sits still on the face instead of boiling, and only the scan energy animates.
-function meshNodes(b, cols, rows) {
-  const pts = [];
-  for (let r = 0; r <= rows; r++) {
-    for (let c = 0; c <= cols; c++) {
-      const u = c / cols, v = r / rows;
-      // bulge the lattice outward slightly so it reads as wrapping a face
-      const bulge = Math.sin(u * Math.PI) * Math.sin(v * Math.PI) * 0.10;
-      pts.push({
-        x: b.x + u * b.w,
-        y: b.y + (v - bulge * 0.5) * b.h,
-        u, v
-      });
-    }
-  }
-  return pts;
+/* ═══ colour ═══ */
+const CYAN = [92, 225, 255], OK = [92, 255, 176];
+function tint(mix, a) {
+  const c = CYAN.map((v, i) => Math.round(v + (OK[i] - v) * mix));
+  return `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
+}
+const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;   // in-out cubic
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const clamp01 = t => Math.max(0, Math.min(1, t));
+
+/* ═══ the live mesh: MediaPipe's face landmarker, in the page ═══
+   Loaded from the local scan server (which keeps a verified copy), never
+   required: if it can't load, the page tracks with the server's face box. */
+const MP = "/mp";
+let tracker = null, trackerState = "loading", delegate = "";
+let EDGES = null, CONTOURS = null, IRIS = null;
+let lm = null, lmPrev = null;          // smoothed landmarks, device px, [x0,y0,x1,y1,…]
+let lmSeenAt = -1e9, lastVideoTime = -1;
+let meshBox = null;                     // bounds of the smoothed mesh
+
+function flatten(conns) {
+  const out = new Uint16Array(conns.length * 2);
+  conns.forEach((c, i) => { out[2 * i] = c.start; out[2 * i + 1] = c.end; });
+  return out;
 }
 
-function drawMesh(b, tms) {
-  const cols = 8, rows = 10;
-  const pts = meshNodes(b, cols, rows);
-  const idx = (c, r) => r * (cols + 1) + c;
-  const pulse = 0.5 + 0.5 * Math.sin(tms / 620);
-
-  ctx.lineWidth = 1 * devicePixelRatio;
-  ctx.strokeStyle = "rgba(92,225,255," + (0.16 + 0.10 * pulse) + ")";
-  ctx.beginPath();
-  for (let r = 0; r <= rows; r++) {
-    for (let c = 0; c <= cols; c++) {
-      const p = pts[idx(c, r)];
-      if (c < cols) { const q = pts[idx(c + 1, r)]; ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); }
-      if (r < rows) { const q = pts[idx(c, r + 1)]; ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); }
-    }
+async function loadTracker() {
+  try {
+    const vision = await import(MP + "/vision_bundle.mjs");
+    const { FaceLandmarker, FilesetResolver } = vision;
+    const files = await FilesetResolver.forVisionTasks(MP);
+    const opts = d => ({
+      baseOptions: { modelAssetPath: MP + "/face_landmarker.task", delegate: d },
+      runningMode: "VIDEO", numFaces: 1,
+      minFaceDetectionConfidence: 0.5, minFacePresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+    try { tracker = await FaceLandmarker.createFromOptions(files, opts("GPU")); delegate = "gpu"; }
+    catch (e) { tracker = await FaceLandmarker.createFromOptions(files, opts("CPU")); delegate = "cpu"; }
+    EDGES = flatten(FaceLandmarker.FACE_LANDMARKS_TESSELATION);
+    CONTOURS = flatten([
+      ...FaceLandmarker.FACE_LANDMARKS_FACE_OVAL,
+      ...FaceLandmarker.FACE_LANDMARKS_LEFT_EYE, ...FaceLandmarker.FACE_LANDMARKS_RIGHT_EYE,
+      ...FaceLandmarker.FACE_LANDMARKS_LEFT_EYEBROW, ...FaceLandmarker.FACE_LANDMARKS_RIGHT_EYEBROW,
+      ...FaceLandmarker.FACE_LANDMARKS_LIPS,
+    ]);
+    IRIS = flatten([...FaceLandmarker.FACE_LANDMARKS_LEFT_IRIS, ...FaceLandmarker.FACE_LANDMARKS_RIGHT_IRIS]);
+    trackerState = "ready";
+  } catch (e) {
+    trackerState = "off";
   }
-  ctx.stroke();
-
-  // diagonals only through the centre band — suggests topology without clutter
-  ctx.strokeStyle = "rgba(92,225,255,.10)";
-  ctx.beginPath();
-  for (let r = 2; r < rows - 1; r++) {
-    for (let c = 1; c < cols; c++) {
-      const p = pts[idx(c, r)], q = pts[idx(c + 1, r + 1)];
-      ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y);
-    }
-  }
-  ctx.stroke();
-
-  // nodes brighten as a horizontal band sweeps down the face
-  const bandY = b.y + ((tms / 12) % (b.h + 120)) - 60;
-  for (const p of pts) {
-    const d = Math.abs(p.y - bandY);
-    const hot = Math.max(0, 1 - d / 46);
-    const rad = (1.1 + hot * 2.3) * devicePixelRatio;
-    ctx.fillStyle = hot > 0.05
-      ? "rgba(180,245,255," + (0.35 + hot * 0.65) + ")"
-      : "rgba(92,225,255,.30)";
-    ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, 6.283); ctx.fill();
-    if (hot > 0.4) {
-      ctx.fillStyle = "rgba(92,225,255,.14)";
-      ctx.beginPath(); ctx.arc(p.x, p.y, rad * 3.1, 0, 6.283); ctx.fill();
-    }
-  }
+  refreshDetectorLabel();
 }
 
-function drawReticle(b, tms) {
-  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-  const R = Math.max(b.w, b.h) * 0.78;
+/* normalised video coords → device px on screen (object-fit:cover + mirror) */
+function videoMap() {
+  const vw = cam.videoWidth, vh = cam.videoHeight;
+  const s = Math.max(innerWidth / vw, innerHeight / vh);
+  return { vw, vh, s, ox: (innerWidth - vw * s) / 2, oy: (innerHeight - vh * s) / 2 };
+}
+
+function track(now) {
+  if (trackerState !== "ready" || cam.readyState < 2 || !cam.videoWidth) return;
+  if (cam.currentTime === lastVideoTime) return;
+  lastVideoTime = cam.currentTime;
+  let res;
+  try { res = tracker.detectForVideo(cam, now); } catch (e) { return; }
+  const pts = res && res.faceLandmarks && res.faceLandmarks[0];
+  if (!pts) return;
+
+  const m = videoMap();
+  const n = pts.length;
+  if (!lm || lm.length !== n * 2) { lm = new Float32Array(n * 2); lmPrev = null; }
+  const target = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    target[2 * i] = (innerWidth - (m.ox + pts[i].x * m.vw * m.s)) * DPR;
+    target[2 * i + 1] = (m.oy + pts[i].y * m.vh * m.s) * DPR;
+  }
+  // Adaptive smoothing: heavy when the head is still (no shimmer), light when
+  // it moves (no lag). Fresh after a gap, so the mesh never sweeps in from a
+  // stale position.
+  if (!lmPrev || now - lmSeenAt > 400) {
+    lm.set(target);
+  } else {
+    let d = 0;
+    for (let i = 0; i < n * 2; i += 16) d += Math.abs(target[i] - lm[i]);
+    d /= (n / 8) * DPR;
+    const a = Math.max(0.28, Math.min(0.85, 0.28 + d / 14));
+    for (let i = 0; i < n * 2; i++) lm[i] += (target[i] - lm[i]) * a;
+  }
+  lmPrev = true;
+  lmSeenAt = now;
+
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (let i = 0; i < n; i++) {
+    const x = lm[2 * i], y = lm[2 * i + 1];
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  meshBox = { x: x0, y: y0, w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+}
+
+const meshTracked = now => lm && meshBox && now - lmSeenAt < 350;
+
+/* ═══ drawing ═══ */
+let meshAlpha = 0;          // fades the whole overlay in and out
+let lockMix = 0, lockTarget = 0;
+let enrollShown = 0;        // eased enrolment progress, 0..1
+let enrollCaptured = 0, enrollNeeded = 6;
+let foldStart = 0;          // set when a confirmed identity folds the mesh away
+const FOLD_HOLD = 420, FOLD_DUR = 820, RING_DUR = 1100;
+
+function edgePath(pts, edges, foldT, cx, cy) {
+  const p = new Path2D();
+  const k = foldT > 0 ? ease(foldT) : 0;
+  for (let i = 0; i < edges.length; i += 2) {
+    const a = edges[i] * 2, b = edges[i + 1] * 2;
+    let ax = pts[a], ay = pts[a + 1], bx = pts[b], by = pts[b + 1];
+    if (k) { ax += (cx - ax) * k; ay += (cy - ay) * k; bx += (cx - bx) * k; by += (cy - by) * k; }
+    p.moveTo(ax, ay); p.lineTo(bx, by);
+  }
+  return p;
+}
+
+function drawMesh(now) {
+  const b = meshBox;
+  const foldT = foldStart ? clamp01((now - foldStart - FOLD_HOLD) / FOLD_DUR) : 0;
+  const fade = 1 - ease(foldT);
+  const A = meshAlpha * fade;
+  if (A < 0.005) return;
+
+  const tess = edgePath(lm, EDGES, foldT, b.cx, b.cy);
+  const outline = edgePath(lm, CONTOURS, foldT, b.cx, b.cy);
+  const iris = edgePath(lm, IRIS, foldT, b.cx, b.cy);
+
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+
+  // 1. the lattice: hairline, quiet
+  ctx.lineWidth = 0.6 * DPR;
+  ctx.strokeStyle = tint(lockMix, 0.11 * A);
+  ctx.stroke(tess);
+
+  // 2. a scan band travelling down the face, lighting the lattice it crosses
+  const period = REDUCED ? 1e12 : (lockTarget ? 1300 : 2600);
+  const ph = (now % period) / period;
+  const span = b.h * 1.5, top = b.y - b.h * 0.25;
+  const by = top + ease(ph) * span, half = b.h * 0.16;
+  const g = ctx.createLinearGradient(0, by - half, 0, by + half);
+  g.addColorStop(0, tint(lockMix, 0));
+  g.addColorStop(0.5, tint(lockMix, 0.55 * A));
+  g.addColorStop(1, tint(lockMix, 0));
+  ctx.lineWidth = 0.85 * DPR;
+  ctx.strokeStyle = g;
+  ctx.stroke(tess);
+
+  // 3. the features, drawn with a soft glow
   ctx.save();
-  ctx.translate(cx, cy);
-
-  // two counter-rotating arcs
-  for (const [rr, speed, seg] of [[R, 1, 0.55], [R * 0.86, -1.5, 0.32]]) {
-    ctx.rotate(0);
-    ctx.strokeStyle = "rgba(92,225,255,.5)";
-    ctx.lineWidth = 1.6 * devicePixelRatio;
-    for (let k = 0; k < 3; k++) {
-      const a0 = tms / 1000 * speed + k * 2.094;
-      ctx.beginPath();
-      ctx.arc(0, 0, rr, a0, a0 + seg);
-      ctx.stroke();
-    }
-  }
-
-  // targeting ticks
-  ctx.strokeStyle = "rgba(92,225,255,.75)";
-  ctx.lineWidth = 2 * devicePixelRatio;
-  for (let k = 0; k < 4; k++) {
-    const a = k * Math.PI / 2 + Math.PI / 4;
-    const x1 = Math.cos(a) * R * 0.62, y1 = Math.sin(a) * R * 0.62;
-    const x2 = Math.cos(a) * R * 0.78, y2 = Math.sin(a) * R * 0.78;
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-  }
+  ctx.shadowColor = tint(lockMix, 0.5 * A);
+  ctx.shadowBlur = 7 * DPR;
+  ctx.lineWidth = 1.05 * DPR;
+  ctx.strokeStyle = tint(lockMix, (0.58 + 0.3 * lockMix) * A);
+  ctx.stroke(outline);
+  ctx.lineWidth = 0.9 * DPR;
+  ctx.stroke(iris);
   ctx.restore();
 
-  // bounding brackets
-  const L = Math.min(b.w, b.h) * 0.26;
-  ctx.strokeStyle = locked ? "rgba(92,255,176,.95)" : "rgba(92,225,255,.85)";
-  ctx.lineWidth = 2.4 * devicePixelRatio;
-  const corners = [
-    [b.x, b.y, 1, 1], [b.x + b.w, b.y, -1, 1],
-    [b.x, b.y + b.h, 1, -1], [b.x + b.w, b.y + b.h, -1, -1]
-  ];
-  for (const [x, y, sx, sy] of corners) {
-    ctx.beginPath();
-    ctx.moveTo(x + sx * L, y); ctx.lineTo(x, y); ctx.lineTo(x, y + sy * L);
-    ctx.stroke();
+  // 4. pupils: the only points drawn, so the face feels looked at, not plotted
+  if (lm.length >= 474 * 2 && !foldT) {
+    ctx.fillStyle = tint(lockMix, 0.9 * A);
+    for (const i of [468, 473]) {
+      ctx.beginPath(); ctx.arc(lm[2 * i], lm[2 * i + 1], 1.5 * DPR, 0, 6.2832); ctx.fill();
+    }
+  }
+
+  if (ENROLL) drawEnrollRing(b, A);
+  else if (!foldT) drawBrackets(b, A);
+}
+
+/* thin corner brackets around a face; also the whole overlay when there is no mesh */
+function drawBrackets(b, A) {
+  const pad = Math.max(b.w, b.h) * 0.16;
+  const x = b.x - pad, y = b.y - pad, w = b.w + pad * 2, h = b.h + pad * 2;
+  const L = Math.min(w, h) * 0.11;
+  ctx.lineWidth = 1.4 * DPR;
+  ctx.strokeStyle = tint(lockMix, (0.55 + 0.35 * lockMix) * A);
+  ctx.beginPath();
+  for (const [cx, cy, sx, sy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) {
+    ctx.moveTo(cx + sx * L, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy + sy * L);
+  }
+  ctx.stroke();
+}
+
+/* enrolment: six segments around the face fill as each angle is captured */
+function drawEnrollRing(b, A) {
+  const target = enrollNeeded ? enrollCaptured / enrollNeeded : 0;
+  enrollShown += (target - enrollShown) * 0.12;
+  const R = Math.max(b.w, b.h) * 0.74, cx = b.cx, cy = b.cy;
+  const segs = enrollNeeded || 6, gap = 0.07, arc = (Math.PI * 2) / segs;
+  ctx.lineWidth = 2 * DPR;
+  ctx.lineCap = "round";
+  for (let i = 0; i < segs; i++) {
+    const a0 = -Math.PI / 2 + i * arc + gap / 2, a1 = a0 + arc - gap;
+    ctx.strokeStyle = tint(0, 0.18 * A);
+    ctx.beginPath(); ctx.arc(cx, cy, R, a0, a1); ctx.stroke();
+    const fill = clamp01(enrollShown * segs - i);
+    if (fill > 0.001) {
+      ctx.strokeStyle = tint(lockMix, 0.85 * A);
+      ctx.beginPath(); ctx.arc(cx, cy, R, a0, a0 + (a1 - a0) * fill); ctx.stroke();
+    }
   }
 }
 
-function render() {
-  const tms = Date.now() - t0;
+/* the moment of recognition: the mesh folds into its centre and a single
+   ring opens out of that point */
+function drawFoldRing(now, cx, cy, size) {
+  const t = (now - foldStart - FOLD_HOLD - FOLD_DUR * 0.7) / RING_DUR;
+  if (t <= 0 || t >= 1) return;
+  const e = easeOut(t);
+  ctx.lineWidth = 1.2 * DPR;
+  ctx.strokeStyle = tint(1, 0.8 * (1 - e));
+  ctx.beginPath(); ctx.arc(cx, cy, size * (0.08 + 1.6 * e), 0, 6.2832); ctx.stroke();
+  // the point it opened from, fading
+  const r = size * 0.12;
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+  g.addColorStop(0, tint(1, 0.3 * (1 - e)));
+  g.addColorStop(1, tint(1, 0));
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.fill();
+}
+
+function render(now) {
+  track(now);
   ctx.clearRect(0, 0, W, H);
 
-  // ease the reticle toward the latest detection
-  if (box) {
-    if (!boxSmooth) boxSmooth = {...box};
-    else for (const k of ["x", "y", "w", "h"]) boxSmooth[k] += (box[k] - boxSmooth[k]) * 0.22;
+  const usingMesh = meshTracked(now) || (foldStart && lm && meshBox);
+  document.body.classList.toggle("tracking", !!(usingMesh || (box && trackerState !== "ready")));
+  meshAlpha += ((usingMesh && !finishedVisual ? 1 : (foldStart ? meshAlpha : 0)) - meshAlpha) * 0.1;
+  lockMix += (lockTarget - lockMix) * 0.09;
+
+  if (lm && meshBox && (usingMesh || meshAlpha > 0.01)) {
+    drawMesh(now);
+    if (foldStart) drawFoldRing(now, meshBox.cx, meshBox.cy, Math.max(meshBox.w, meshBox.h));
+  } else if (box && trackerState !== "ready") {
+    // fallback: the server's face box, eased so it doesn't jump between replies
+    if (!boxSmooth) boxSmooth = { ...box };
+    else for (const k of ["x", "y", "w", "h"]) boxSmooth[k] += (box[k] - boxSmooth[k]) * 0.2;
+    const b = { ...boxSmooth, cx: boxSmooth.x + boxSmooth.w / 2, cy: boxSmooth.y + boxSmooth.h / 2 };
+    const fadeOut = foldStart ? 1 - clamp01((now - foldStart - FOLD_HOLD) / FOLD_DUR) : 1;
+    if (ENROLL) drawEnrollRing(b, fadeOut);
+    else drawBrackets(b, fadeOut);
+    if (foldStart) drawFoldRing(now, b.cx, b.cy, Math.max(b.w, b.h));
   }
-  if (boxSmooth && !finished) {
-    drawMesh(boxSmooth, tms);
-    drawReticle(boxSmooth, tms);
-  }
+  $("pLand").textContent = meshTracked(now) ? String(lm.length / 2) : (box ? "5" : "0");
   requestAnimationFrame(render);
 }
+let finishedVisual = false;
 requestAnimationFrame(render);
 
 /* ═══ status helpers ═══ */
 function setStatus(big, sub) { $("statusBig").textContent = big; $("statusSub").textContent = sub; }
 function setBars(v) {
   barEls.forEach((el, i) => {
-    const reach = v * barEls.length;
-    const on = i < reach;
+    const on = i < v * barEls.length;
     el.style.height = (on ? 26 + Math.sin(i * 1.7) * 22 + v * 42 : 14) + "%";
-    el.style.opacity = on ? 0.95 : 0.22;
+    el.style.opacity = on ? 0.9 : 0.2;
   });
+}
+function refreshDetectorLabel() {
+  const d = trackerState === "ready" ? "mesh · " + delegate
+          : trackerState === "loading" ? "starting" : "server";
+  $("pDet").textContent = d;
 }
 
 /* ═══ camera ═══ */
@@ -413,20 +563,19 @@ function frameToBase64() {
   grab.width = Math.round(vw * scale);
   grab.height = Math.round(vh * scale);
   gctx.drawImage(cam, 0, 0, grab.width, grab.height);
-  return { data: grab.toDataURL("image/jpeg", 0.72), w: grab.width, h: grab.height };
+  return { data: grab.toDataURL("image/jpeg", 0.8), w: grab.width, h: grab.height };
 }
 
 // map recogniser coords (unmirrored, source pixels) → screen, accounting for
 // object-fit:cover AND the mirror on the video element
 function toScreen(fb, srcW, srcH) {
-  const dpr = devicePixelRatio;
   const scale = Math.max(innerWidth / srcW, innerHeight / srcH);
   const offX = (innerWidth - srcW * scale) / 2;
   const offY = (innerHeight - srcH * scale) / 2;
   const x = offX + fb[0] * scale, y = offY + fb[1] * scale;
   const w = fb[2] * scale, h = fb[3] * scale;
   const mx = innerWidth - (x + w);                // mirrored horizontally
-  return { x: mx * dpr, y: y * dpr, w: w * dpr, h: h * dpr };
+  return { x: mx * DPR, y: y * DPR, w: w * DPR, h: h * DPR };
 }
 
 async function api(method, ...args) {
@@ -437,68 +586,108 @@ async function api(method, ...args) {
   return (await r.json()).result;
 }
 
-let hits = 0;
+let hits = 0, skipped = 0;
 async function scanTick() {
   if (finished) return;
+  // With the mesh running we already know whether a face is in view; only
+  // ask the recogniser when one is (and now and then regardless, in case the
+  // mesh missed one the server would catch).
+  const now = performance.now();
+  if (trackerState === "ready" && !meshTracked(now) && skipped < 3) {
+    skipped++;
+    hits = 0; lockTarget = 0; box = null; boxSmooth = null;
+    document.body.classList.remove("locked", "denied");
+    idleStatus();
+    return setTimeout(scanTick, 200);
+  }
+  skipped = 0;
   const shot = frameToBase64();
   if (!shot) return setTimeout(scanTick, 240);
 
   const t = performance.now();
   let res = null;
   try { res = await api("face_scan", shot.data); } catch (e) {}
+  if (finished) return;
   $("pLat").textContent = Math.round(performance.now() - t) + "ms";
   $("frames").textContent = String(++frames).padStart(4, "0");
 
   if (res) {
-    $("pEnr").textContent = res.enrolled ? res.enrolled + " on file" : "none";
-    $("pThr").textContent = (res.threshold ?? 0.25).toFixed(2);
+    if (res.status === "error") return engineFailed(res.error);
+    if (res.enrolled !== undefined) $("pEnr").textContent = res.enrolled ? res.enrolled + " on file" : "none";
+    if (res.threshold !== undefined) $("pThr").textContent = res.threshold.toFixed(2);
     conf = res.confidence || 0;
     $("pConf").textContent = conf.toFixed(3);
     setBars(conf);
 
     if (res.face_box) {
       box = toScreen(res.face_box, shot.w, shot.h);
-      $("pDet").textContent = "tracking";
       $("pLock").textContent = "acquired";
-      $("pLand").textContent = "99";
     } else {
-      $("pDet").textContent = "searching";
-      $("pLock").textContent = "—";
-      $("pLand").textContent = "0";
+      box = null; boxSmooth = null;
+      $("pLock").textContent = meshTracked(performance.now()) ? "tracking" : "—";
     }
 
-    if (res.status === "match") {
+    if (ENROLL && res.status !== "match") {
+      enrollProgress(res);
+    } else if (res.status === "match") {
       $("pName").textContent = res.name;
       $("pStat").textContent = "verified";
       hits++;
+      lockTarget = 1;
+      document.body.classList.remove("denied");
+      document.body.classList.add("locked");
       setStatus("Verifying", "cross-checking against enrolled identities");
       // require a couple of consecutive hits so one lucky frame can't authorise
-      if (hits >= 2) return confirmIdentity(res.name);
+      if (ENROLL || hits >= 2) return confirmIdentity(res.name);
     } else if (res.status === "unknown") {
-      hits = 0;
+      hits = 0; lockTarget = 0;
       $("pName").textContent = "unrecognised";
       $("pStat").textContent = "no match";
-      locked = false;
+      document.body.classList.remove("locked");
       setStatus("Unrecognised", "this face is not enrolled");
       document.body.classList.add("denied");
     } else if (res.status === "no_enrolled") {
       return fail("NO ENROLLED IDENTITIES<br><br>Nobody is registered yet, so "
                 + "there's nothing to match against.");
     } else {
-      hits = 0;
-      document.body.classList.remove("denied");
+      hits = 0; lockTarget = 0;
+      document.body.classList.remove("denied", "locked");
       $("pName").textContent = "—";
       $("pStat").textContent = "searching";
-      setStatus("Scanning", "position your face in the frame");
+      idleStatus();
     }
   }
-  setTimeout(scanTick, 260);
+  setTimeout(scanTick, 200);
+}
+
+function idleStatus() {
+  if (ENROLL) return;
+  if (meshTracked(performance.now())) setStatus("Scanning", "hold still for a moment");
+  else setStatus("Scanning", "position your face in the frame");
+}
+
+function enrollProgress(res) {
+  if (res.captured !== undefined) enrollCaptured = res.captured;
+  if (res.needed) enrollNeeded = res.needed;
+  $("pName").textContent = "new identity";
+  $("pStatK").textContent = "Samples";
+  $("pStat").textContent = enrollCaptured + " / " + enrollNeeded;
+  setStatus("Learning your face", res.hint || "look at the camera");
 }
 
 function fail(html) {
   finished = true;
   document.body.className = "error";
   $("errMsg").innerHTML = html;
+}
+
+function engineFailed(why) {
+  fail("FACE RECOGNITION UNAVAILABLE<br><br>G.I.L. couldn't start its face "
+     + (ENROLL ? "recogniser, so it'll skip saving your face for now."
+               : "recogniser, so it's opening the password sign-in.")
+     + (why ? "<br><br><span style='color:var(--cyan-dim)'>" + String(why)
+        .replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]))
+        .slice(0, 160) + "</span>" : ""));
 }
 
 /* Close the scanner window.
@@ -525,23 +714,30 @@ function stopCamera() {
 }
 
 async function confirmIdentity(name) {
-  finished = true; locked = true;
+  finished = true;
+  lockTarget = 1;
   document.body.classList.remove("scanning", "denied");
-  document.body.classList.add("confirmed");
-  $("greetName").textContent = "Hello, " + name;
-  setStatus("Identity confirmed", "access granted");
+  document.body.classList.add("locked");
+  if (ENROLL) { enrollCaptured = enrollNeeded; $("pStat").textContent = enrollNeeded + " / " + enrollNeeded; }
+  setStatus(ENROLL ? "Face saved" : "Identity confirmed", ENROLL ? "you can sign in with it next time" : "access granted");
+  $("greetName").textContent = (ENROLL ? "Thank you, " : "Hello, ") + name;
+  $("greetTag").textContent = ENROLL ? "Face saved" : "Identity confirmed";
   try { await api("face_confirmed", name); } catch (e) {}
+  // hold the green lock a beat, fold the mesh away, then the greeting
+  foldStart = performance.now();
+  setTimeout(() => { finishedVisual = true; document.body.classList.add("confirmed"); },
+             FOLD_HOLD + FOLD_DUR * 0.8);
   // let the greeting land, then get out of the way
   setTimeout(async () => {
     try { await api("scan_done", name); } catch (e) {}
     closeScanner();
-  }, 2400);
+  }, FOLD_HOLD + FOLD_DUR + 2000);
 }
 
 /* Skip biometrics and sign in the normal way.
 
    Deliberately NOT guarded by `finished`. confirmIdentity() sets that flag and
-   then spends 2.4 seconds showing its greeting — and for that whole window
+   then spends a few seconds showing its greeting — and for that whole window
    this button did nothing at all, so pressing it while a face was being
    recognised signed you in regardless. Asking for the password is an explicit
    decision by the person at the keyboard, and it has to beat a recognition
@@ -549,8 +745,7 @@ async function confirmIdentity(name) {
 /* Enrolling is not signing in — the user is already authenticated by the time
    this runs. Offering "Use password instead" there implied the opposite, and
    pressing it looked like a login prompt being ignored. */
-const SCAN_MODE = new URLSearchParams(location.search).get("mode") || "identify";
-if (SCAN_MODE === "enroll") {
+if (ENROLL) {
   const b = document.getElementById("skip");
   if (b) b.textContent = "Skip for now";
   document.title = "G.I.L. — remember my face";
@@ -561,9 +756,8 @@ async function usePassword() {
   if (cancelling) return;          // guard a double-click, nothing else
   cancelling = true;
   finished = true;
-  locked = true;
-  document.body.classList.remove("confirmed", "denied");
-  setStatus("Switching", "opening the password sign-in");
+  document.body.classList.remove("confirmed", "denied", "locked");
+  setStatus("Switching", ENROLL ? "skipping face enrolment" : "opening the password sign-in");
   try { await api("scan_cancel"); } catch (e) {}
   closeScanner();
 }
@@ -571,14 +765,34 @@ addEventListener("keydown", e => {
   if (e.key === "Escape") usePassword();
 });
 
+/* Wait for the recogniser to finish loading (it starts as the window opens).
+   A server without this call (the chat's own copy of this page) is ready. */
+async function waitForEngine() {
+  for (;;) {
+    let st = null;
+    try { st = await api("scan_status"); } catch (e) { return true; }
+    if (!st) return true;
+    if (st.needed) enrollNeeded = st.needed;
+    if (st.error) { engineFailed(st.error); return false; }
+    if (st.ready) return true;
+    if (!ENROLL) setStatus("Preparing", "loading face recognition");
+    await new Promise(r => setTimeout(r, 300));
+    if (finished) return false;
+  }
+}
+
 /* ═══ boot ═══ */
 (async function boot() {
   setStatus("Initialising", "bringing the optical sensor online");
+  refreshDetectorLabel();
+  loadTracker();                       // in parallel; the page works without it
   const ok = await startCamera();
   if (!ok) return;
-  $("pDet").textContent = "online";
-  setStatus("Scanning", "position your face in the frame");
   document.body.className = "scanning";
+  if (ENROLL) setStatus("Learning your face", "look straight at the camera");
+  const ready = await waitForEngine();
+  if (!ready || finished) return;
+  if (!ENROLL) setStatus("Scanning", "position your face in the frame");
   scanTick();
 })();
 </script>

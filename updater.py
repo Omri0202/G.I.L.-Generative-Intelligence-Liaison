@@ -40,6 +40,7 @@ _PROTECTED = {
     "gil_memory.json",
     "gesture_config.json",
     "face_embeddings.json",
+    "face_learned.json",
 }
 
 
