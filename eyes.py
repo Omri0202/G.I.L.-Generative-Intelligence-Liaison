@@ -36,8 +36,25 @@ _QUESTION_PROMPT = (
 
 # ── One-shot capture (used when camera window is closed) ──────────────────────
 
+def viewer_frame() -> bytes | None:
+    """The newest frame from a camera process that's already running — the
+    camera window, or the one watching for gestures. One camera can't be opened
+    twice, so while either runs this is how anything else gets a picture."""
+    try:
+        if time.time() - _FRAME_FILE.stat().st_mtime < 2.0:
+            data = _FRAME_FILE.read_bytes()
+            if len(data) > 1000:
+                return data
+    except OSError:
+        pass
+    return None
+
+
 def capture_frame(camera_index: int = 0) -> bytes | None:
     """Capture a single JPEG frame from the webcam. Returns bytes or None."""
+    shared = viewer_frame()
+    if shared:
+        return shared
     try:
         import cv2
     except ImportError:
@@ -121,6 +138,14 @@ class CameraWindow:
     def __init__(self, on_close=None):
         self._on_close = on_close
         self._dead     = False
+
+        # This window is about to replace the viewer that watches for gestures
+        # with no window; tell it not to start another one meanwhile.
+        try:
+            import gesture_service
+            gesture_service.get().note_window_launch()
+        except Exception:
+            pass
 
         # Kill any stale camera_viewer.py processes (survive GIL restarts and hold camera device)
         try:

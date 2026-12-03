@@ -1,18 +1,25 @@
 """
 camera_viewer.py -- G.I.L. Vision feed + Real-Time Gesture Detection.
-Launched via PowerShell Start-Process by eyes.py. Runs standalone -- no tkinter.
+Runs standalone (no tkinter), as its own process.
 
-Window layout: 820 x 480
-  Left  640px -- camera feed with hand landmarks, face recognition overlay
-  Right 180px -- gesture guide sidebar (current bindings + last result)
+Two ways to run:
+  windowed  (eyes.py, "open camera")  -- the "G.I.L. Vision" window: camera feed
+            with hand landmarks, face recognition overlay and a gesture guide.
+  --headless (gesture_service.py, "turn on gestures") -- no window at all. It
+            only watches for gestures, and shows nothing but G.I.L.'s on-screen
+            badge. Add --parent <pid> and it quits when G.I.L. does.
 
 Outputs:
-  FRAME_FILE   -- latest JPEG (for eyes.py identify), written every 0.4 s
-  GESTURE_FILE -- current gesture state JSON, written every frame
-  RESULT_FILE  -- last fired action result (written by gestures.py, read here)
+  FRAME_FILE    -- latest JPEG (for eyes.py identify), written every 0.4 s
+  GESTURE_FILE  -- current gesture state JSON, written every frame
+  STATUS_FILE   -- what the viewer is doing: starting / model / ready / error
+  PREVIEW_FILE  -- the annotated frame the gesture setup shows, written only
+                   while PREVIEW_FLAG is being touched (i.e. the setup is open)
+  RESULT_FILE   -- last fired action result (written by gestures.py, read here)
 """
 
 import cv2
+import os
 import sys
 import json
 import time
@@ -22,25 +29,75 @@ import ctypes
 import numpy as np
 from pathlib import Path
 
-FRAME_FILE   = Path(tempfile.gettempdir()) / "gil_cam_frame.jpg"
-GESTURE_FILE = Path(tempfile.gettempdir()) / "gil_gesture_state.json"
-FACE_FILE    = Path(tempfile.gettempdir()) / "gil_face_state.json"
-KILL_FILE    = Path(tempfile.gettempdir()) / "gil_cam_kill.txt"
-RESULT_FILE  = Path(tempfile.gettempdir()) / "gil_gesture_result.json"
+_TMP         = Path(tempfile.gettempdir())
+FRAME_FILE   = _TMP / "gil_cam_frame.jpg"
+GESTURE_FILE = _TMP / "gil_gesture_state.json"
+FACE_FILE    = _TMP / "gil_face_state.json"
+KILL_FILE    = _TMP / "gil_cam_kill.txt"
+RESULT_FILE  = _TMP / "gil_gesture_result.json"
+STATUS_FILE  = _TMP / "gil_gesture_status.json"
+PREVIEW_FILE = _TMP / "gil_gesture_preview.jpg"
+PREVIEW_FLAG = _TMP / "gil_gesture_preview.flag"
+REC_CTL      = _TMP / "gil_gesture_record.json"     # {"id", "until"} while the Hand check page is recording a pose
+REC_OUT      = _TMP / "gil_gesture_record.jsonl"    # one line per frame: what the model saw and what we made of it
+
+HEADLESS     = "--headless" in sys.argv
+try:
+    PARENT_PID = int(sys.argv[sys.argv.index("--parent") + 1])
+except (ValueError, IndexError):
+    PARENT_PID = 0
 
 WIN_NAME     = "G.I.L. Vision"
 STARTUP_SEC  = 3.0
 DISPLAY_W    = 640
 DISPLAY_H    = 480
-SIDEBAR_W    = 180
-WIN_W        = DISPLAY_W + SIDEBAR_W   # 820
+SIDEBAR_W    = 232
+WIN_W        = DISPLAY_W + SIDEBAR_W   # 872
 
 _MODEL_FILE = Path(__file__).parent / "data" / "hand_landmarker.task"
 _MODEL_URL  = (
     "https://storage.googleapis.com/mediapipe-models/"
     "hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"
 )
-_GESTURE_CONFIG_FILE = Path(__file__).parent / "data" / "gesture_config.json"
+
+
+def _status(phase, msg=""):
+    """Tell G.I.L. what the viewer is doing (it shows it on the badge)."""
+    try:
+        tmp = STATUS_FILE.with_name("gil_gesture_status_tmp.json")
+        tmp.write_text(json.dumps({"phase": phase, "msg": msg, "pid": os.getpid(),
+                                   "headless": HEADLESS, "ts": time.time()}))
+        tmp.replace(STATUS_FILE)
+    except Exception:
+        pass
+
+
+def _parent_alive():
+    """False once the G.I.L. that started a headless viewer has gone."""
+    if not PARENT_PID:
+        return True
+    try:
+        h = ctypes.windll.kernel32.OpenProcess(0x1000, False, PARENT_PID)  # QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(code))
+        ctypes.windll.kernel32.CloseHandle(h)
+        return code.value == 259                                           # STILL_ACTIVE
+    except Exception:
+        return True
+
+
+# One headless viewer is enough, and two would fight over the camera.
+if HEADLESS:
+    try:
+        if time.time() - FRAME_FILE.stat().st_mtime < 1.5:
+            print("[G.I.L. VISION] Another viewer is already running.")
+            sys.exit(0)
+    except OSError:
+        pass
+
+_status("starting")
 
 # ---- Camera init (FIRST -- so GIL's watcher sees frames immediately) --------
 
@@ -49,6 +106,7 @@ if not cap.isOpened():
     cap = cv2.VideoCapture(0)
 if not cap.isOpened():
     print("[G.I.L. VISION] No camera found.")
+    _status("error", "No camera found, or another app is using it.")
     sys.exit(1)
 
 cap.set(cv2.CAP_PROP_FRAME_WIDTH,  DISPLAY_W)
@@ -70,47 +128,36 @@ if _ret0 and _f0 is not None:
 _sw = ctypes.windll.user32.GetSystemMetrics(0)
 _sh = ctypes.windll.user32.GetSystemMetrics(1)
 
-cv2.namedWindow(WIN_NAME, cv2.WINDOW_NORMAL)
-cv2.resizeWindow(WIN_NAME, WIN_W, DISPLAY_H)
-cv2.moveWindow(WIN_NAME, (_sw - WIN_W) // 2, (_sh - DISPLAY_H) // 2)
+if not HEADLESS:
+    cv2.namedWindow(WIN_NAME, cv2.WINDOW_NORMAL)
+    cv2.resizeWindow(WIN_NAME, WIN_W, DISPLAY_H)
+    cv2.moveWindow(WIN_NAME, (_sw - WIN_W) // 2, (_sh - DISPLAY_H) // 2)
 
-if _ret0 and _f0 is not None:
-    _init_canvas = np.zeros((DISPLAY_H, WIN_W, 3), dtype=np.uint8)
-    _init_canvas[:, :DISPLAY_W] = cv2.flip(_f0, 1)
-    _init_canvas[:, DISPLAY_W:] = (8, 8, 22)
-    cv2.putText(_init_canvas, "G.I.L. VISION", (DISPLAY_W + 8, 24),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.50, (0, 191, 255), 1, cv2.LINE_AA)
-    cv2.putText(_init_canvas, "Loading model...", (DISPLAY_W + 8, 46),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.38, (40, 80, 100), 1, cv2.LINE_AA)
-    cv2.imshow(WIN_NAME, _init_canvas)
-    cv2.waitKey(1)
+    if _ret0 and _f0 is not None:
+        _init_canvas = np.zeros((DISPLAY_H, WIN_W, 3), dtype=np.uint8)
+        _init_canvas[:, :DISPLAY_W] = cv2.flip(_f0, 1)
+        _init_canvas[:, DISPLAY_W:] = (27, 22, 21)          # G.I.L. page colour
+        cv2.imshow(WIN_NAME, _init_canvas)
+        cv2.waitKey(1)
 
-# ---- Gesture config (hot-reloaded in main loop) -----------------------------
+# ---- Gesture bindings (hot-reloaded in main loop) ---------------------------
+# What each gesture does is chosen in the gesture setup and stored by
+# gesture_catalog — the sidebar shows those choices, live.
 
-_GESTURE_CONFIG      = {}
-_GESTURE_CONFIG_MTIME = 0.0
+sys.path.insert(0, str(Path(__file__).parent))
+try:
+    import gesture_catalog as _catalog
+except Exception:                       # the viewer must still run without it
+    _catalog = None
 
-_DEFAULT_LABELS = {
-    "thumbs_up":   "Vol Up",
-    "thumbs_down": "Vol Down",
-    "peace":       "Screenshot",
-    "fist":        "Mute",
-    "open_hand":   "Announce",
-    "rock_on":     "DND Mode",
-    "three_up":    "Next Track",
-    "call_me":     "Prev Track",
-    "index_point": "Cursor",
-}
+_GESTURE_CONFIG = {}
 
 def _load_gesture_config():
-    global _GESTURE_CONFIG, _GESTURE_CONFIG_MTIME
+    global _GESTURE_CONFIG
+    if _catalog is None:
+        return
     try:
-        mtime = _GESTURE_CONFIG_FILE.stat().st_mtime
-        if mtime <= _GESTURE_CONFIG_MTIME:
-            return
-        data = json.loads(_GESTURE_CONFIG_FILE.read_text(encoding="utf-8"))
-        _GESTURE_CONFIG      = data.get("gestures", {})
-        _GESTURE_CONFIG_MTIME = mtime
+        _GESTURE_CONFIG = _catalog.bindings()
     except Exception:
         pass
 
@@ -124,6 +171,7 @@ _model_lock      = threading.Lock()
 
 def _load_model():
     global _landmarker, _GESTURE_ENABLED
+    _status("model")
     try:
         import mediapipe as mp
         from mediapipe.tasks import python as _mp_py
@@ -134,10 +182,12 @@ def _load_model():
                 import urllib.request
                 _MODEL_FILE.parent.mkdir(parents=True, exist_ok=True)
                 print("[G.I.L. VISION] Downloading hand landmarker model (~8 MB)...")
+                _status("model", "Downloading the hand model (8 MB, once)…")
                 urllib.request.urlretrieve(_MODEL_URL, _MODEL_FILE)
                 print("[G.I.L. VISION] Model downloaded.")
             except Exception as dl_exc:
                 print("[G.I.L. VISION] Model download failed: " + str(dl_exc))
+                _status("error", "Couldn't download the hand model — check the internet connection.")
                 return
 
         base = _mp_py.BaseOptions(model_asset_path=str(_MODEL_FILE))
@@ -154,8 +204,10 @@ def _load_model():
             _landmarker      = lm
             _GESTURE_ENABLED = True
         print("[G.I.L. VISION] Hand landmarker ready.")
+        _status("ready")
     except Exception as exc:
         print("[G.I.L. VISION] MediaPipe load failed: " + str(exc))
+        _status("error", "The hand-detection model couldn't start.")
 
 threading.Thread(target=_load_model, daemon=True, name="GIL-ModelLoad").start()
 
@@ -254,12 +306,18 @@ def _face_loop():
         except Exception:
             pass
 
-threading.Thread(target=_face_loop, daemon=True, name="GIL-FaceRecog").start()
+if not HEADLESS:                    # gestures alone don't need to know whose face it is
+    threading.Thread(target=_face_loop, daemon=True, name="GIL-FaceRecog").start()
 
 # ---- Gesture classifier ------------------------------------------------------
 
 def _ext(lm, tip, pip_j):
-    return lm[tip].y < lm[pip_j].y
+    """Is this finger straightened out? Judged along the hand's own axis (wrist → middle
+    knuckle) rather than 'higher in the picture', so it holds whichever way the hand is turned:
+    a thumbs-down fist is not an open hand. For an upright hand it's the same as tip-above-joint."""
+    ux, uy = lm[9].x - lm[0].x, lm[9].y - lm[0].y
+    n = (ux * ux + uy * uy) ** 0.5 or 1e-6
+    return ((lm[tip].x - lm[pip_j].x) * ux + (lm[tip].y - lm[pip_j].y) * uy) / n > 0
 
 def _dist2d(lm, a, b):
     return ((lm[a].x - lm[b].x) ** 2 + (lm[a].y - lm[b].y) ** 2) ** 0.5
@@ -271,19 +329,25 @@ def classify_gesture(lm):
     rng = _ext(lm, 16, 14)
     pnk = _ext(lm, 20, 18)
 
-    pinch    = _dist2d(lm, 4, 8)
-    wrist_y  = lm[0].y
+    # Every distance is measured in "palms" (wrist → middle knuckle), so a hand far from the
+    # camera is judged the same as one close up. (Raw picture distances made a small hand's
+    # loose fist read as a pinch, and its resting thumb as a thumbs-up.)
+    palm     = _dist2d(lm, 0, 9) or 1e-6
+    pinch    = _dist2d(lm, 4, 8) / palm
+    tip_over_wrist = (lm[0].y - lm[4].y) / palm        # + thumb tip above the wrist
+    tip_over_knuckle = (lm[5].y - lm[4].y) / palm      # + thumb tip above the index knuckle
 
-    # Thumbs up: all fingers curled, thumb tip clearly above wrist
-    thumb_up_dir = lm[4].y < wrist_y - 0.07
-    # Thumbs down: all fingers curled, thumb tip clearly below wrist
-    thumb_dn_dir = lm[4].y > lm[0].y + 0.04
+    # Thumbs up: fingers curled and the thumb sticking up past the knuckles.
+    # A fist's thumb rests on the fingers, at or below knuckle height.
+    thumb_up_dir = tip_over_knuckle > 0.20 and tip_over_wrist > 0.50
+    # Thumbs down: fingers curled and the thumb clearly hanging below the wrist.
+    thumb_dn_dir = tip_over_wrist < -0.20 and tip_over_knuckle < -0.30
 
     cx = lm[5].x
     cy = lm[8].y
     none_up = not (idx or mid or rng or pnk)
 
-    if pinch < 0.11:
+    if pinch < 0.20:                                    # the two fingertips actually touching (a resting fist's thumb sits at ~0.25)
         return "pinch", cx, cy
     if none_up and thumb_up_dir:
         return "thumbs_up", cx, cy
@@ -305,45 +369,73 @@ def classify_gesture(lm):
         return "call_me", cx, cy
     return None, cx, cy
 
-# ---- Drawing helpers ---------------------------------------------------------
+# ---- Drawing helpers: G.I.L.'s own look ---------------------------------------
+# The same palette as the chat and the gesture setup, drawn with PIL so the text
+# is Segoe UI instead of OpenCV's stroked font.
 
-def _stext(img, text, pos, scale, col, thick=1):
-    """Shadow text: black outline + colored foreground."""
-    cv2.putText(img, text, (pos[0]+1, pos[1]+1),
-                cv2.FONT_HERSHEY_SIMPLEX, scale, (0, 0, 0), thick + 1, cv2.LINE_AA)
-    cv2.putText(img, text, pos,
-                cv2.FONT_HERSHEY_SIMPLEX, scale, col, thick, cv2.LINE_AA)
+from PIL import Image, ImageDraw, ImageFont
 
-_GESTURE_LABELS = {
-    "index_point": ("CURSOR MODE",  (0,   230, 255)),
-    "pinch":       ("CLICK",        (0,   200, 255)),
-    "peace":       ("SCREENSHOT",   (80,  255, 80)),
-    "thumbs_up":   ("VOL  UP",      (80,  255, 80)),
-    "thumbs_down": ("VOL  DOWN",    (80,  255, 80)),
-    "fist":        ("MUTE",         (80,  180, 255)),
-    "open_hand":   ("OPEN HAND",    (200, 200, 200)),
-    "three_up":    ("NEXT TRACK",   (80,  255, 80)),
-    "call_me":     ("PREV TRACK",   (80,  255, 80)),
-    "rock_on":     ("DND TOGGLE",   (255, 100, 200)),
+_C = {
+    "page": (21, 22, 27), "side": (25, 26, 33), "surf": (31, 33, 43),
+    "border": (40, 43, 54), "txt": (233, 234, 242), "muted": (120, 125, 145),
+    "dim": (155, 160, 180), "accent": (88, 196, 221), "purple": (167, 139, 250),
+    "ok": (74, 222, 128), "fail": (248, 113, 113),
 }
 
-_SIDEBAR_ROWS = [
-    ("thumbs_up",   "THUMB UP",  (80,  255, 80)),
-    ("thumbs_down", "THUMB DN",  (80,  220, 80)),
-    ("peace",       "PEACE",     (80,  255, 80)),
-    ("fist",        "FIST",      (80,  180, 255)),
-    ("open_hand",   "HAND",      (200, 200, 200)),
-    ("rock_on",     "ROCK ON",   (255, 100, 200)),
-    ("three_up",    "3 UP",      (80,  255, 80)),
-    ("call_me",     "CALL ME",   (80,  255, 200)),
-    ("index_point", "POINT",     (0,   230, 255)),
-]
+_fonts = {}
+
+def _font(size, bold=False):
+    key = (size, bold)
+    if key not in _fonts:
+        f = None
+        for name in (("segoeuib.ttf" if bold else "segoeui.ttf"), "arial.ttf"):
+            try:
+                f = ImageFont.truetype(name, size)
+                break
+            except OSError:
+                continue
+        _fonts[key] = f or ImageFont.load_default()
+    return _fonts[key]
+
+def _fit(draw, text, font, width):
+    """Shorten text with an ellipsis so it fits `width` pixels."""
+    if draw.textlength(text, font=font) <= width:
+        return text
+    while text and draw.textlength(text + "…", font=font) > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+def _diamond(draw, cx, cy, r, fill):
+    """G.I.L.'s ◈ mark, drawn rather than typed (no font has to carry it)."""
+    draw.polygon([(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)], fill=fill)
+    draw.polygon([(cx, cy - r // 2), (cx + r // 2, cy), (cx, cy + r // 2), (cx - r // 2, cy)],
+                 fill=_C["side"])
+
+_NAMES = {
+    "thumbs_up": "Thumbs up", "thumbs_down": "Thumbs down", "open_hand": "Open hand",
+    "fist": "Fist", "peace": "Peace", "three_up": "Three fingers", "rock_on": "Rock on",
+    "call_me": "Call me", "index_point": "Point (cursor)", "pinch": "Pinch (click)",
+}
+_ORDER = ["thumbs_up", "thumbs_down", "open_hand", "fist", "peace", "three_up", "rock_on", "call_me"]
 
 _HOLD_FRAMES_DISPLAY = {
     "peace": 15, "thumbs_up": 15, "thumbs_down": 15,
     "fist": 15, "open_hand": 18, "three_up": 15, "call_me": 15,
     "rock_on": 20,
 }
+
+def _need(gesture):
+    base = _HOLD_FRAMES_DISPLAY.get(gesture)
+    if not base:
+        return None
+    try:
+        return max(4, round(base * _catalog.hold_scale()))
+    except Exception:
+        return base
+
+def _action_label(gid):
+    b = _GESTURE_CONFIG.get(gid) or {}
+    return b.get("label") or "—"
 
 _HAND_CONNECTIONS = [
     (0,1),(1,2),(2,3),(3,4),
@@ -354,122 +446,137 @@ _HAND_CONNECTIONS = [
     (5,9),(9,13),(13,17),
 ]
 
-def _draw_hand(frame, lm):
+# OpenCV draws in BGR
+_BGR_ACCENT, _BGR_PURPLE = (221, 196, 88), (250, 139, 167)
+
+def _draw_hand(frame, lm, second=False):
     h, w = frame.shape[:2]
+    col  = _BGR_PURPLE if second else _BGR_ACCENT
     pts  = {i: (int(lm[i].x * w), int(lm[i].y * h)) for i in range(21)}
     for a, b in _HAND_CONNECTIONS:
-        cv2.line(frame, pts[a], pts[b], (0, 210, 210), 2, cv2.LINE_AA)
+        cv2.line(frame, pts[a], pts[b], col, 2, cv2.LINE_AA)
     for i, pt in pts.items():
-        r = 6 if i in (4, 8, 12, 16, 20) else 3
+        r = 5 if i in (4, 8, 12, 16, 20) else 3
         cv2.circle(frame, pt, r, (255, 255, 255), -1, cv2.LINE_AA)
-        cv2.circle(frame, pt, r, (0, 180, 180),   1, cv2.LINE_AA)
+        cv2.circle(frame, pt, r, col, 1, cv2.LINE_AA)
 
-def _draw_gesture_hud(frame, gesture, hold_count):
-    """Draws the active gesture label + hold-progress bar onto the camera frame."""
-    if gesture not in _GESTURE_LABELS:
-        return
-    h, w         = frame.shape[:2]
-    label, col   = _GESTURE_LABELS[gesture]
-    scale, thick = 0.72, 2
-    (tw, _), _   = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, scale, thick)
-    tx = w - tw - 14
-    ty = h - 48
-    cv2.putText(frame, label, (tx+1, ty+1),
-                cv2.FONT_HERSHEY_SIMPLEX, scale, (0, 0, 0), thick + 1, cv2.LINE_AA)
-    cv2.putText(frame, label, (tx, ty),
-                cv2.FONT_HERSHEY_SIMPLEX, scale, col, thick, cv2.LINE_AA)
-    req = _HOLD_FRAMES_DISPLAY.get(gesture)
-    if req:
-        progress = min(hold_count / req, 1.0)
-        bx, by, bw, bh = 14, h - 22, w - 28, 7
-        cv2.rectangle(frame, (bx, by), (bx + bw, by + bh), (30, 30, 30), -1)
-        filled = int(bw * progress)
-        if filled > 0:
-            bar_col = (0, 255, 0) if progress >= 1.0 else col
-            cv2.rectangle(frame, (bx, by), (bx + filled, by + bh), bar_col, -1)
+def _to_pil(bgr):
+    return Image.fromarray(bgr[:, :, ::-1])
+
+def _to_bgr(img):
+    return np.ascontiguousarray(np.asarray(img.convert("RGB"))[:, :, ::-1])
+
+def _overlay_hud(display, gesture, progress, ready, mode_text=None, combo_line=None):
+    """The status chip (top-left) and the gesture readout (bottom) on the camera feed."""
+    base = _to_pil(display).convert("RGBA")
+    ov   = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    d    = ImageDraw.Draw(ov)
+    w, h = base.size
+
+    # status chip
+    label = mode_text or ("Gestures on" if ready else "Loading…")
+    f     = _font(13, True)
+    tw    = int(d.textlength(label, font=f))
+    d.rounded_rectangle((12, 12, 12 + tw + 42, 44), 16, fill=(21, 22, 27, 205),
+                        outline=_C["border"] + (255,))
+    dot = _C["ok"] if ready else (251, 191, 36)
+    d.ellipse((24, 24, 34, 34), fill=dot + (255,))
+    d.text((42, 28), label, font=f, fill=_C["txt"] + (255,), anchor="lm")
+
+    # gesture readout
+    if combo_line or gesture in _NAMES:
+        if combo_line:
+            line, progress = combo_line, None
+        else:
+            name   = _NAMES[gesture]
+            action = _action_label(gesture) if gesture in _ORDER else None
+            line   = name if not action else f"{name}  →  {action}"
+        f2     = _font(15, True)
+        tw2    = int(d.textlength(line, font=f2))
+        x0     = (w - tw2) // 2 - 18
+        d.rounded_rectangle((x0, h - 74, x0 + tw2 + 36, h - 28), 18, fill=(21, 22, 27, 215),
+                            outline=_C["border"] + (255,))
+        d.text((w // 2, h - 51), line, font=f2, fill=_C["txt"] + (255,), anchor="mm")
+        if progress is not None:
+            bx0, bx1, by = x0 + 14, x0 + tw2 + 22, h - 34
+            d.rounded_rectangle((bx0, by, bx1, by + 3), 2, fill=_C["border"] + (255,))
+            if progress > 0:
+                col = _C["ok"] if progress >= 1.0 else _C["accent"]
+                d.rounded_rectangle((bx0, by, bx0 + max(4, int((bx1 - bx0) * progress)), by + 3),
+                                    2, fill=col + (255,))
+    return _to_bgr(Image.alpha_composite(base, ov))
+
+_sidebar_cache = {"key": None, "img": None}
 
 def _draw_sidebar(canvas, current_gesture, hold_count, last_result):
-    """Draws the gesture guide panel on the right 180px of canvas."""
-    x  = DISPLAY_W
-    h  = DISPLAY_H
-    sw = SIDEBAR_W
-
-    # Background
-    canvas[:, x:] = (8, 8, 22)
-    # Left border accent
-    cv2.line(canvas, (x, 0), (x, h), (0, 60, 80), 1)
-
-    # Header
-    _stext(canvas, "GESTURE GUIDE", (x + 6, 20), 0.46, (0, 191, 255))
-    cv2.line(canvas, (x, 28), (x + sw, 28), (0, 50, 70), 1)
-    _stext(canvas, "hold to activate", (x + 6, 42), 0.33, (30, 60, 80))
-    cv2.line(canvas, (x, 48), (x + sw, 48), (0, 30, 50), 1)
-
-    # Gesture rows
-    y = 64
-    for gkey, gname, row_col in _SIDEBAR_ROWS:
-        active = current_gesture == gkey
-
-        # Highlight background for active gesture
-        if active:
-            hl = tuple(max(0, c // 5) for c in row_col)
-            cv2.rectangle(canvas, (x, y - 13), (x + sw, y + 7), hl, -1)
-
-        # Action label from config (live)
-        action_label = (
-            _GESTURE_CONFIG.get(gkey, {}).get("label")
-            or _DEFAULT_LABELS.get(gkey, "—")
-        )
-        # Truncate to fit sidebar
-        action_label = action_label[:12]
-
-        col = row_col if active else (35, 60, 80)
-        _stext(canvas, gname,        (x + 6,  y), 0.36, col)
-        _stext(canvas, action_label, (x + 86, y), 0.36, col)
-        y += 22
-
-    # Hold progress bar for active gesture
-    if current_gesture and current_gesture in _HOLD_FRAMES_DISPLAY:
-        req  = _HOLD_FRAMES_DISPLAY[current_gesture]
-        prog = min(hold_count / req, 1.0)
-        bx, bw_bar = x + 4, sw - 8
-        by_bar     = y + 2
-        cv2.rectangle(canvas, (bx, by_bar), (bx + bw_bar, by_bar + 5), (15, 25, 35), -1)
-        filled = int(bw_bar * prog)
-        if filled > 0:
-            bar_col = (0, 255, 80) if prog >= 1.0 else (0, 160, 255)
-            cv2.rectangle(canvas, (bx, by_bar), (bx + filled, by_bar + 5), bar_col, -1)
-        y += 14
-
-    y += 6
-    cv2.line(canvas, (x, y), (x + sw, y), (0, 30, 50), 1)
-    y += 12
-
-    # Two-hand combos
-    _stext(canvas, "TWO-HAND COMBOS", (x + 6, y), 0.34, (0, 80, 110))
-    y += 18
-    for cname, clabel in [
-        ("2x FIST",  "Lock Screen"),
-        ("2x THUMB", "Max Volume"),
-        ("2x HAND",  "Show Desktop"),
-    ]:
-        _stext(canvas, cname,  (x + 6,  y), 0.33, (30, 55, 75))
-        _stext(canvas, clabel, (x + 72, y), 0.33, (30, 55, 75))
-        y += 17
-
-    # Last action result (fades over 4 s)
+    """The gesture guide: what each gesture does right now, in G.I.L.'s look."""
+    x0 = DISPLAY_W
+    need = _need(current_gesture) if current_gesture else None
+    prog = min(1.0, hold_count / need) if need else 0.0
+    now  = time.time()
+    res_text, res_age = (None, 99.0)
     if last_result:
         res_text, res_ts = last_result
-        age   = time.time() - res_ts
-        if age < 4.0:
-            fade  = 1.0 if age < 2.5 else max(0.0, 1.0 - (age - 2.5) / 1.5)
-            rcol  = tuple(int(c * fade) for c in (60, 255, 100))
-            cv2.line(canvas, (x, h - 36), (x + sw, h - 36), (0, 40, 20), 1)
-            _stext(canvas, "DONE:", (x + 6, h - 20), 0.33, tuple(int(c * 0.6 * fade) for c in (60, 255, 100)))
-            _stext(canvas, res_text[:20], (x + 46, h - 20), 0.36, rcol)
+        res_age = now - res_ts
+    show_res = bool(res_text) and res_age < 4.0
+    fade     = 1.0 if res_age < 2.8 else max(0.0, 1.0 - (res_age - 2.8) / 1.2)
+    labels   = tuple(_action_label(g) for g in _ORDER)
+    key = (current_gesture if current_gesture in _ORDER else None, int(prog * 20),
+           res_text if show_res else None, int(fade * 8), labels)
+    if _sidebar_cache["key"] != key:
+        _sidebar_cache["key"] = key
+        _sidebar_cache["img"] = _render_sidebar(key[0], prog, res_text if show_res else None, fade, labels)
+    canvas[:, x0:] = _sidebar_cache["img"]
 
-    # Settings hint at very bottom
-    _stext(canvas, "Settings > Gestures", (x + 4, h - 6), 0.30, (25, 40, 55))
+def _render_sidebar(active, prog, res_text, fade, labels):
+    W, H = SIDEBAR_W, DISPLAY_H
+    img = Image.new("RGB", (W, H), _C["side"])
+    d   = ImageDraw.Draw(img)
+    d.line((0, 0, 0, H), fill=_C["border"])
+
+    _diamond(d, 24, 28, 9, _C["accent"])
+    d.text((42, 22), "Gestures", font=_font(16, True), fill=_C["txt"], anchor="lm")
+    d.text((42, 41), "Hold one for a moment to run it", font=_font(10), fill=_C["muted"], anchor="lm")
+
+    y = 62
+    for gid, label in zip(_ORDER, labels):
+        on = gid == active
+        if on:
+            d.rounded_rectangle((10, y, W - 10, y + 36), 10, fill=_C["surf"], outline=_C["border"])
+            d.rounded_rectangle((10, y + 7, 13, y + 29), 2, fill=_C["accent"])
+        d.text((24, y + 11), _NAMES[gid], font=_font(12, True),
+               fill=_C["txt"] if on else _C["dim"], anchor="lm")
+        d.text((24, y + 26), _fit(d, label, _font(10), W - 48), font=_font(10),
+               fill=_C["accent"] if on else _C["muted"], anchor="lm")
+        if on and prog > 0:
+            bw = int((W - 36) * prog)
+            d.rounded_rectangle((18, y + 33, 18 + max(4, bw), y + 35), 1,
+                                fill=_C["ok"] if prog >= 1.0 else _C["accent"])
+        y += 40
+
+    y += 6
+    d.line((14, y, W - 14, y), fill=_C["border"])
+    y += 10
+    d.text((14, y + 6), "WITH BOTH HANDS", font=_font(9, True), fill=_C["muted"], anchor="lm")
+    y += 22
+    for a, b in (("Two fists", "Lock screen"), ("Two thumbs up", "Max volume"),
+                 ("Two open hands", "Show desktop")):
+        d.text((14, y + 6), a, font=_font(10), fill=_C["dim"], anchor="lm")
+        d.text((W - 14, y + 6), b, font=_font(10), fill=_C["muted"], anchor="rm")
+        y += 17
+
+    if res_text:
+        c = tuple(int(_C["side"][i] + (_C["ok"][i] - _C["side"][i]) * fade) for i in range(3))
+        d.rounded_rectangle((10, H - 44, W - 10, H - 12), 10,
+                            fill=tuple(int(_C["side"][i] + (30 - _C["side"][i]) * fade * 0.5) for i in range(3)),
+                            outline=c)
+        d.line((22, H - 28, 26, H - 24, 33, H - 33), fill=c, width=2)
+        d.text((42, H - 28), _fit(d, res_text, _font(11, True), W - 64), font=_font(11, True),
+               fill=c, anchor="lm")
+    else:
+        d.text((14, H - 26), "Say “gesture setup” to change these", font=_font(9),
+               fill=_C["muted"], anchor="lm")
+    return _to_bgr(img)
 
 # ---- Face recognition overlay -----------------------------------------------
 
@@ -618,6 +725,30 @@ def _draw_face_overlay(frame, face_result, tick):
         cv2.putText(frame, sub, (fx + (fw-sw_t)//2, ly + 16),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.36, sub_col, 1, cv2.LINE_AA)
 
+# ---- Hand check recording ----------------------------------------------------
+
+_rec = {"ctl": None, "checked": 0.0}
+
+def _record_frame(now, lm, label):
+    """While the Hand check page is recording a pose, log each frame: the 21 landmarks
+    (or None when no hand was found) and the gesture we classified them as."""
+    if now - _rec["checked"] > 0.1:
+        _rec["checked"] = now
+        try:
+            _rec["ctl"] = json.loads(REC_CTL.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _rec["ctl"] = None
+    ctl = _rec["ctl"]
+    if not ctl or now > float(ctl.get("until", 0)):
+        return
+    row = {"id": ctl.get("id"), "t": round(now, 3), "label": label,
+           "lm": [[round(p.x, 4), round(p.y, 4), round(p.z, 4)] for p in lm] if lm else None}
+    try:
+        with open(REC_OUT, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row) + "\n")
+    except OSError:
+        pass
+
 # ---- Result file reader ------------------------------------------------------
 
 def _read_result():
@@ -633,12 +764,24 @@ start_time        = time.time()
 last_frame_save   = 0.0
 last_gesture_save = 0.0
 last_config_check = 0.0
+last_preview      = 0.0
+last_pv_check     = 0.0
+last_parent_check = 0.0
+want_preview      = False
 _brought_to_front = False
 _frame_ts_ms      = 0
 _anim_tick        = 0
+_last_hand_at     = time.time()
+_skip_toggle      = False
 
 _hold_gesture = None
 _hold_count   = 0
+
+_COMBO_LINES = {
+    "fist/fist":           "Two fists  →  Lock screen",
+    "thumbs_up/thumbs_up": "Two thumbs up  →  Max volume",
+    "open_hand/open_hand": "Two open hands  →  Show desktop",
+}
 
 while True:
     if KILL_FILE.exists():
@@ -653,8 +796,37 @@ while True:
         time.sleep(0.05)
         continue
 
+    now = time.time()
+
+    if HEADLESS and now - last_parent_check > 1.0:
+        last_parent_check = now
+        if not _parent_alive():
+            break                              # G.I.L. closed — don't hold the camera
+
+    # The setup page asks for a preview by touching PREVIEW_FLAG
+    if now - last_pv_check > 0.5:
+        last_pv_check = now
+        try:
+            want_preview = now - PREVIEW_FLAG.stat().st_mtime < 4.0
+        except OSError:
+            want_preview = False
+
+    # Nobody in front of the camera: look half as often, and the CPU rests
+    if HEADLESS and not want_preview and now - _last_hand_at > 3.0:
+        _skip_toggle = not _skip_toggle
+        if _skip_toggle:
+            if now - last_gesture_save > 0.1:
+                try:
+                    tmp_g = GESTURE_FILE.with_name("gil_gesture_tmp.json")
+                    tmp_g.write_text(json.dumps({"gesture": None, "gesture2": None,
+                                                 "x": 0.5, "y": 0.5, "hand": False, "ts": now}))
+                    tmp_g.replace(GESTURE_FILE)
+                    last_gesture_save = now
+                except Exception:
+                    pass
+            continue
+
     display    = cv2.flip(raw_frame, 1)
-    now        = time.time()
     _anim_tick += 1
 
     # Reload gesture config every 5 s
@@ -663,13 +835,16 @@ while True:
         last_config_check = now
 
     # Share raw frame with face recognition thread
-    with _raw_lock:
-        _latest_raw[0] = raw_frame.copy()
+    if not HEADLESS:
+        with _raw_lock:
+            _latest_raw[0] = raw_frame.copy()
 
     # ---- Gesture detection --------------------------------------------------
     gesture_name  = None
     gesture2_name = None
     gx, gy        = 0.5, 0.5
+    combo_line    = None
+    draw_hands    = (not HEADLESS) or want_preview
 
     with _model_lock:
         _lm_ready = _GESTURE_ENABLED
@@ -684,20 +859,16 @@ while True:
             result    = _lm.detect_for_video(mp_image, _frame_ts_ms)
 
             if result.hand_landmarks:
+                _last_hand_at = now
                 lm = result.hand_landmarks[0]
-                _draw_hand(display, lm)
+                if draw_hands:
+                    _draw_hand(display, lm)
                 gesture_name, gx, gy = classify_gesture(lm)
 
                 if len(result.hand_landmarks) > 1:
-                    lm2   = result.hand_landmarks[1]
-                    h2, w2 = display.shape[:2]
-                    pts2  = {i: (int(lm2[i].x * w2), int(lm2[i].y * h2)) for i in range(21)}
-                    for a, b in _HAND_CONNECTIONS:
-                        cv2.line(display, pts2[a], pts2[b], (30, 180, 255), 2, cv2.LINE_AA)
-                    for i, pt in pts2.items():
-                        r = 6 if i in (4, 8, 12, 16, 20) else 3
-                        cv2.circle(display, pt, r, (255, 255, 255), -1, cv2.LINE_AA)
-                        cv2.circle(display, pt, r, (20, 140, 200),   1, cv2.LINE_AA)
+                    lm2 = result.hand_landmarks[1]
+                    if draw_hands:
+                        _draw_hand(display, lm2, second=True)
                     gesture2_name, _, _ = classify_gesture(lm2)
 
             if gesture_name != _hold_gesture:
@@ -706,32 +877,19 @@ while True:
             else:
                 _hold_count = min(_hold_count + 1, 999)
 
-            _draw_gesture_hud(display, gesture_name, _hold_count)
-
-            # Two-hand combo HUD on camera frame
             if gesture_name and gesture2_name:
-                _combo_key = "/".join(sorted([gesture_name, gesture2_name]))
-                _combo_labels = {
-                    "fist/fist":           ("LOCK SCREEN",  (255,  80,  80)),
-                    "thumbs_up/thumbs_up": ("VOL  MAX",     (80,  255,  80)),
-                    "open_hand/open_hand": ("SHOW DESKTOP", (200, 200, 200)),
-                }
-                if _combo_key in _combo_labels:
-                    _cl, _cc = _combo_labels[_combo_key]
-                    _h, _w   = display.shape[:2]
-                    cv2.putText(display, f"  {_cl}", (10, _h - 22),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.62, (0,0,0), 3, cv2.LINE_AA)
-                    cv2.putText(display, f"  {_cl}", (10, _h - 22),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.62, _cc, 1, cv2.LINE_AA)
+                combo_line = _COMBO_LINES.get("/".join(sorted([gesture_name, gesture2_name])))
 
             # Face overlay
-            with _face_lock:
-                _fr_snap = dict(_face_result)
-                if _fr_snap.get("face_box"):
-                    _fr_snap["face_box"] = tuple(_fr_snap["face_box"])
-            _draw_face_overlay(display, _fr_snap, _anim_tick)
+            if not HEADLESS:
+                with _face_lock:
+                    _fr_snap = dict(_face_result)
+                    if _fr_snap.get("face_box"):
+                        _fr_snap["face_box"] = tuple(_fr_snap["face_box"])
+                _draw_face_overlay(display, _fr_snap, _anim_tick)
 
             hand_visible = bool(result.hand_landmarks)
+            _record_frame(now, result.hand_landmarks[0] if hand_visible else None, gesture_name)
             if hand_visible or (now - last_gesture_save > 0.1):
                 try:
                     state = {
@@ -760,14 +918,28 @@ while True:
                 pass
         last_frame_save = now
 
-    # ---- Camera header bar --------------------------------------------------
-    h_d, w_d = display.shape[:2]
-    cv2.rectangle(display, (0, 0), (w_d, 38), (1, 1, 24), -1)
-    hud = "G.I.L. VISION  |  GESTURE ON" if _lm_ready else "G.I.L. VISION  |  LOADING..."
-    cv2.putText(display, hud, (10, 26), cv2.FONT_HERSHEY_SIMPLEX,
-                0.62, (0, 191, 255), 1, cv2.LINE_AA)
+    # ---- Preview for the gesture setup (mirrored, landmarks drawn) ----------
+    if want_preview and now - last_preview > 0.09:
+        last_preview = now
+        try:
+            small = cv2.resize(display, (480, 360), interpolation=cv2.INTER_AREA)
+            ok, buf = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 72])
+            if ok:
+                tmp = PREVIEW_FILE.with_name("gil_gesture_preview_tmp.jpg")
+                tmp.write_bytes(buf.tobytes())
+                tmp.replace(PREVIEW_FILE)
+        except Exception:
+            pass
 
-    # ---- Compose canvas: camera + sidebar -----------------------------------
+    if HEADLESS:
+        continue
+
+    # ---- Window: camera feed + status + gesture guide ------------------------
+    _prog = None
+    _need_f = _need(gesture_name) if gesture_name else None
+    if _need_f:
+        _prog = min(1.0, _hold_count / _need_f)
+    display = _overlay_hud(display, gesture_name, _prog, _lm_ready, combo_line=combo_line)
     canvas = np.zeros((DISPLAY_H, WIN_W, 3), dtype=np.uint8)
     canvas[:, :DISPLAY_W] = display
     _draw_sidebar(canvas, gesture_name, _hold_count, _read_result())
@@ -800,13 +972,14 @@ while True:
 # ---- Cleanup ----------------------------------------------------------------
 
 cap.release()
-cv2.destroyAllWindows()
+if not HEADLESS:
+    cv2.destroyAllWindows()
 
 with _model_lock:
     if _landmarker:
         _landmarker.close()
 
-for _f in (FRAME_FILE, GESTURE_FILE, FACE_FILE):
+for _f in (FRAME_FILE, GESTURE_FILE, FACE_FILE, STATUS_FILE, PREVIEW_FILE):
     try:
         _f.unlink(missing_ok=True)
     except Exception:

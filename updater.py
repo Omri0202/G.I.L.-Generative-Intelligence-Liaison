@@ -39,6 +39,7 @@ _PROTECTED = {
     "gil_brain.db",
     "gil_memory.json",
     "gesture_config.json",
+    "gesture_prefs.json",
     "face_embeddings.json",
 }
 

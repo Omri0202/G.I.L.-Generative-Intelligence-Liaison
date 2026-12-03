@@ -286,7 +286,14 @@ def _camera_status(text: str, lower: str, eng) -> bool:
             threading.Thread(target=eng._camera_win[0].bring_to_front,
                              daemon=True, name="GIL-CamFocus").start()
     else:
-        speech = "No — the camera is closed. Say 'open camera' to start it."
+        try:
+            import gesture_service
+            watching = gesture_service.get().is_on() and gesture_service.viewer_alive()
+        except Exception:
+            watching = False
+        speech = ("The camera window is closed, but the camera is on and watching for "
+                  "gestures." if watching else
+                  "No — the camera is closed. Say 'open camera' to start it.")
     eng.window.set_state("speaking", said=speech)
     eng._speak(speech)
     eng._last_spoke_at[0] = time.time() - 1.5
@@ -367,11 +374,22 @@ def _camera_close(text: str, lower: str, eng) -> bool:
     log.debug("fast-path: camera close")
 
     from eyes import _FRAME_FILE as _FF, _KILL_FILE as _KF
+    try:
+        import gesture_service
+        _svc = gesture_service.get()
+    except Exception:
+        _svc = None
+    window_up = bool(eng._camera_win[0] and eng._camera_win[0].is_alive())
     running = (
-        (eng._camera_win[0] and eng._camera_win[0].is_alive())
+        window_up
         or (_FF.exists() and time.time() - _FF.stat().st_mtime < 2.0)
     )
-    if running:
+    if _svc and _svc.is_on() and not window_up:
+        # The only camera process is the one watching for gestures — don't
+        # quietly kill it; say how to stop it.
+        speech = ("There's no camera window open — the camera is just watching for "
+                  "gestures. Say 'turn off gestures' to stop that.")
+    elif running:
         if eng._camera_win[0]:
             eng._camera_win[0].close()
         else:
@@ -382,7 +400,8 @@ def _camera_close(text: str, lower: str, eng) -> bool:
                 pass
         eng._camera_win[0] = None
         eng._stop_gesture_watcher()
-        speech = "Camera closed."
+        speech = ("Camera window closed — gestures are still on."
+                  if _svc and _svc.is_on() else "Camera closed.")
     else:
         speech = "Camera isn't open."
     eng.window.set_state("speaking", said=speech)
@@ -416,7 +435,9 @@ def _vision(text: str, lower: str, eng) -> bool:
         eng.window.set_state("speaking", said="On it.")
         eng._speak("On it.")
         cam_open = eng._camera_win[0] and eng._camera_win[0].is_streaming()
-        if not cam_open:
+        from eyes import viewer_frame
+        shared = None if cam_open else viewer_frame()      # the gesture camera is already on
+        if not cam_open and not shared:
             def _cb():
                 if eng._camera_win[0] is _tc:
                     eng._camera_win[0] = None
@@ -429,7 +450,9 @@ def _vision(text: str, lower: str, eng) -> bool:
                 cam_open = True
             except Exception:
                 log.error("camera open for vision failed", exc_info=True)
-        if cam_open and eng._camera_win[0]:
+        if shared:
+            frame = shared
+        elif cam_open and eng._camera_win[0]:
             frame = eng._camera_win[0].get_current_frame()
         else:
             from eyes import capture_frame
@@ -1015,6 +1038,179 @@ def _fix_confirm(text: str, lower: str, eng) -> bool:
     return False
 
 
+# ── Gestures: on / off / setup, and the startup question ─────────────────────
+
+_GESTURE_WORDS = ("gesture", "מחוות", "תנועות יד", "ג'סטות", "גסטות", "ג׳סטות")
+_GESTURE_ON    = ("turn on", "switch on", "start", "enable", "activate", "begin",
+                  "gestures on", "detection on", "control on", "watch my hands",
+                  "תדליק", "הדלק", "הפעל", "תפעיל", "תתחיל", "התחל")
+_GESTURE_OFF   = ("turn off", "switch off", "stop", "disable", "deactivate", "shut off",
+                  "gestures off", "detection off", "control off",
+                  "תכבה", "כבה", "תפסיק", "הפסק", "בטל", "תבטל", "סגור")
+_GESTURE_SETUP = ("setup", "set up", "set-up", "wizard", "customize", "customise",
+                  "configure", "change what", "what each", "personalize", "personalise",
+                  "הגדר", "תגדיר", "התאם")
+_GESTURE_SETTINGS = ("settings", "preferences", "open gesture", "show gesture",
+                     "edit gesture", "manage gesture", "הגדרות")
+_GESTURE_STATE_Q = ("are gestures on", "are the gestures on", "are my gestures on",
+                    "is gesture", "are gestures running", "are gestures active",
+                    "gesture status", "gestures status", "are the gestures running")
+_GESTURE_TALK  = ("project", "build ", "write ", "create ", "make me", "code", "tutorial",
+                  "train", "learn about", "explain", "what is", "what are", "what's",
+                  "how do", "how does", "how to", "why ", "algorithm", "library")
+_GESTURE_NEVER = ("never ask", "stop asking", "don't ask", "do not ask", "dont ask",
+                  "no need to ask", "אל תשאל")
+_GESTURE_AUTO  = ("always turn on", "always on", "automatically", "every time you start",
+                  "when you start", "on startup", "at startup", "תמיד")
+
+
+def _gesture_say(eng, msg: str, speak: bool = True) -> None:
+    eng.window.add_chat_message(msg, "gil")
+    if speak:
+        eng.window.set_state("speaking", said=msg)
+        eng._speak(msg)
+        eng._last_spoke_at[0] = time.time() - 1.5
+        eng._last_said[0] = msg
+    eng.window.set_state("listening")
+
+
+# The startup question switches the camera on, so what counts as "yes" is strict:
+# the WHOLE reply must be made of answer words. (The coding agent's looser yes/no
+# sets treat a bare "go" as yes — "I'm going to go." must never turn the camera on.)
+_GA_YES      = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "definitely", "absolutely",
+                "כן", "בטח", "תדליק", "תפעיל", "הדלק", "הפעל"}
+_GA_YES_FILL = {"please", "thanks", "thank", "you", "it", "them", "on", "turn", "do", "go", "ahead",
+                "of", "course", "gesture", "gestures", "detection", "and", "now", "sounds", "good",
+                "great", "why", "not", "בבקשה", "תודה"}
+_GA_YES_PHR  = ("turn it on", "turn them on", "turn on", "go ahead", "do it", "of course",
+                "sounds good", "why not")
+_GA_NO       = {"no", "nope", "nah", "later", "cancel", "skip", "לא"}
+_GA_NO_FILL  = {"thanks", "thank", "you", "not", "now", "today", "maybe", "please", "right",
+                "dont", "i", "בבקשה", "תודה", "עכשיו"}
+_GA_NO_PHR   = ("not now", "not today", "maybe later", "no thanks", "no thank you", "לא עכשיו")
+_GA_ALWAYS   = {"always", "תמיד"}
+_GA_NEVER_W  = {"never", "לעולם"}
+
+
+def gesture_answer(lower: str) -> str | None:
+    """'yes' | 'always' | 'no' | 'never' | None — what a short reply says to
+    "want me to turn on gesture detection?". None means it isn't an answer."""
+    text = lower.replace("’", "'")
+    words = [w for w in _re.sub(r"[^\w\s']", " ", text).replace("'", "").split() if w]
+    if not words or len(words) > 7:
+        return None
+    ws = set(words)
+    if any(p in text for p in _GESTURE_NEVER) and len(words) <= 7:
+        return "never"
+    if ws & _GA_NEVER_W and len(words) <= 3 and ws <= (_GA_NEVER_W | {"no", "thanks", "ever", "thank", "you"}):
+        return "never"
+    yes_hit = bool(ws & _GA_YES) or any(p in text for p in _GA_YES_PHR)
+    no_hit  = bool(ws & _GA_NO) or any(p in text for p in _GA_NO_PHR)
+    if "not" in ws and "why" not in ws:
+        yes_hit = False                                  # "not now", "not sure" — a negation is never a yes
+    if yes_hit and no_hit:
+        return None                                      # "no … yes" — don't guess
+    if ws & _GA_ALWAYS and ws <= (_GA_ALWAYS | _GA_YES | _GA_YES_FILL | {"keep", "every", "time"}):
+        return "always"
+    if no_hit and ws <= (_GA_NO | _GA_NO_FILL):
+        return "no"
+    if yes_hit and ws <= (_GA_YES | _GA_YES_FILL):
+        return "yes"
+    return None
+
+
+def _gesture_ask_confirm(text: str, lower: str, eng) -> bool:
+    """A yes/no to "want me to turn on gesture detection?" — only while that
+    question is actually waiting, so an ordinary "yes" is never taken for it."""
+    if getattr(eng, "_pending_gesture_ask", 0.0) <= time.time():
+        return False
+    choice = gesture_answer(lower)
+    if choice is None:
+        return False
+    log.info("fast-path: gesture question answered %r", choice)
+
+    def _run():
+        msg = eng._gesture_service().answer_ask(choice)
+        if msg:
+            _gesture_say(eng, msg)
+    threading.Thread(target=_run, daemon=True, name="GIL-GestureAnswer").start()
+    return True
+
+
+def _gestures_cmd(text: str, lower: str, eng) -> bool:
+    """"turn on gestures" · "turn off gestures" · "gesture setup" · "are gestures on"."""
+    t = lower.strip(" .!?,")
+    if not any(w in t for w in _GESTURE_WORDS) or len(t.split()) > 14:
+        return False
+    if any(w in t for w in _GESTURE_TALK):      # a question or a coding task that merely mentions gestures
+        return False
+    svc = eng._gesture_service()
+    import gesture_catalog
+
+    if any(p in t for p in _GESTURE_NEVER):
+        gesture_catalog.set_pref("startup", "off")
+        _gesture_say(eng, "Okay, I won't ask about gestures again. Say “turn on gestures” "
+                          "whenever you want them.")
+        return True
+
+    if any(p in t for p in _GESTURE_STATE_Q):
+        if svc.is_on():
+            _gesture_say(eng, "Yes — gesture detection is on. You'll see the badge on your screen.")
+        else:
+            _gesture_say(eng, "No, gestures are off. Say “turn on gestures” to start them.")
+        return True
+
+    if any(p in t for p in _GESTURE_SETUP):
+        log.info("fast-path: gesture setup")
+        _gesture_say(eng, "Opening the gesture setup — I'll walk you through it.")
+        threading.Thread(target=lambda: svc.open_hub(setup=True), daemon=True,
+                         name="GIL-GestureHub").start()
+        return True
+
+    if any(p in t for p in _GESTURE_SETTINGS):
+        log.info("fast-path: gesture settings")
+        _gesture_say(eng, "Opening gesture settings.", speak=False)
+        threading.Thread(target=lambda: svc.open_hub(setup=False), daemon=True,
+                         name="GIL-GestureHub").start()
+        return True
+
+    wants_off = any(p in t for p in _GESTURE_OFF)
+    wants_on  = any(p in t for p in _GESTURE_ON)
+    if wants_on and wants_off:          # "stop and start" — unclear, leave it to the brain
+        return False
+
+    if wants_off:
+        log.info("fast-path: gestures off")
+
+        def _off():
+            _gesture_say(eng, svc.stop())
+        threading.Thread(target=_off, daemon=True, name="GIL-GestureOff").start()
+        return True
+
+    if wants_on:
+        log.info("fast-path: gestures on")
+        always = any(p in t for p in _GESTURE_AUTO)
+
+        def _on():
+            if always:
+                gesture_catalog.set_pref("startup", "on")
+            msg = svc.start()
+            if not svc.is_on():
+                _gesture_say(eng, msg)
+                return
+            out = "Gesture detection is on — you'll see the badge on your screen."
+            if always:
+                out += " I'll turn it on every time I start."
+            if not gesture_catalog.prefs()["setup_done"]:
+                out += " Let's choose what each gesture does."
+                threading.Timer(1.0, lambda: svc.open_hub(setup=True)).start()
+            _gesture_say(eng, out)
+        threading.Thread(target=_on, daemon=True, name="GIL-GestureOn").start()
+        return True
+
+    return False
+
+
 _VOICE_OFF = ("voice off", "mute yourself", "stop talking", "text only",
               "turn off your voice", "be quiet", "silent mode", "disable voice")
 _VOICE_ON  = ("voice on", "unmute yourself", "start talking", "speak again",
@@ -1339,6 +1535,8 @@ def _auto_control(text: str, lower: str, eng) -> bool:
 
 _HANDLERS = [
     _fix_confirm,        # pending error-fix yes/no — must win when armed
+    _gesture_ask_confirm,  # yes/no to "turn on gesture detection?" while it waits
+    _gestures_cmd,       # turn gestures on/off, gesture setup — before "stop" is read as the autonomous loop
     _auto_control,       # stop / toggle the autonomous loop
     _voice_toggle,
     _vigil_open,

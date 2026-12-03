@@ -5,6 +5,7 @@ web navigation, hardware diagnostics, and screen capture.
 """
 
 import os
+import re
 import glob
 import json
 import time
@@ -418,8 +419,50 @@ def _has_shell_meta(s: str) -> bool:
 
 # ── App launcher ──────────────────────────────────────────────────────────────
 
+_STORE_IDS: dict[str, str] = {}
+
+
+def _launch_store_app(target: str) -> bool:
+    """Start a Microsoft Store app (Spotify, WhatsApp…). They have no .lnk or .exe to run — the
+    files in their WindowsApps package folder can't be started directly — so Windows launches
+    them by app id, which Get-StartApps lists."""
+    name = re.sub(r"[^\w .+-]", "", str(target))[:40].strip()      # a plain app name: nothing PowerShell could act on
+    if len(name) < 3:
+        return False
+    key = name.lower()
+    appid = _STORE_IDS.get(key)
+    if appid is None:
+        ps = (f"(Get-StartApps | Where-Object {{ $_.Name -eq '{name}' -or $_.Name -like '{name}*' }} "
+              f"| Select-Object -First 1).AppID")
+        try:
+            out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                                 capture_output=True, text=True, timeout=12,
+                                 creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
+        except Exception as exc:
+            print(f"[G.I.L. ACTIONS] Get-StartApps failed: {exc}")
+            return False
+        appid = out.splitlines()[0].strip() if out else ""
+        if not re.fullmatch(r"[\w.\-!{}\\ ()]+", appid):              # an app id, nothing else
+            return False
+        _STORE_IDS[key] = appid
+    try:
+        subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + appid], creationflags=subprocess.CREATE_NO_WINDOW)
+        print(f"[G.I.L. ACTIONS] Opened Store app: {appid}")
+        return True
+    except OSError as exc:
+        print(f"[G.I.L. ACTIONS] Store app launch failed: {exc}")
+        return False
+
+
 def open_app(target: str) -> str:
     path = _find_app(target)
+
+    if path and "\\windowsapps\\" in path.lower():
+        # A Store app's package folder (all the app index finds for Spotify is its spotify_cli.exe).
+        # startfile "succeeds" on it and nothing opens — launch it the way Windows does instead.
+        if _launch_store_app(target):
+            return f"Launched {target}."
+        path = None
 
     if path:
         try:

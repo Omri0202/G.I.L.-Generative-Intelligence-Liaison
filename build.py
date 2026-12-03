@@ -194,6 +194,7 @@ HIDDEN = [
     "vigil", "vigil_chat", "vigil_actions", "notify", "model_health", "mobile",
     "gmail_reader", "tailscale_link", "vigil_link", "phone_push", "pywebpush", "py_vapid", "http_ece",
     "compare", "checkout",
+    "gesture_service", "gesture_hub", "gesture_badge", "gesture_catalog", "gesture_links",
     # Optional heavy packages (gracefully absent at runtime)
     "cv2", "numpy",
 ]

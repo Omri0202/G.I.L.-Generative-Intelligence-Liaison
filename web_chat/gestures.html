@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gestures — G.I.L.</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="256x256" href="/gil_icon.png">
+<meta name="theme-color" content="#15161B">
+<style>
+/* ═══════════ G.I.L. 4.0 — gestures ═══════════ */
+:root {
+  --page:#15161B; --side:#191A21; --surf:#1C1E26; --input:#20222C;
+  --border:#282B36; --hover:#262935; --sep:#22242E;
+  --txt:#E9EAF2; --muted:#787D91; --dim:#9BA0B4;
+  --accent:#58C4DD; --purple:#A78BFA; --ok:#4ADE80; --fail:#F87171; --warn:#FBBF24;
+  --btn-txt:#0A1014; --shadow:rgba(0,0,0,.45);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { height:100%; }
+body {
+  font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  font-size:14.5px; line-height:1.55; color:var(--txt); background:var(--page);
+  overflow:hidden; user-select:none;
+}
+input, button { font-family:inherit; }
+button { cursor:pointer; border:none; background:none; color:inherit; }
+::-webkit-scrollbar { width:9px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:var(--border); border-radius:5px; }
+::-webkit-scrollbar-thumb:hover { background:var(--muted); }
+@keyframes rise { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+@keyframes pulse { 0%,100% { box-shadow:0 0 0 0 rgba(74,222,128,.45); } 50% { box-shadow:0 0 0 6px rgba(74,222,128,0); } }
+@keyframes spin { to { transform:rotate(360deg); } }
+
+#app { display:flex; height:100%; }
+
+/* ── Sidebar ───────────────────────────────────────────── */
+#side { width:236px; min-width:236px; background:var(--side); border-right:1px solid var(--sep);
+  display:flex; flex-direction:column; }
+#brand { display:flex; align-items:center; gap:10px; padding:18px 18px 14px; }
+.gem { width:34px; height:34px; border-radius:10px; display:flex; align-items:center; justify-content:center;
+  color:var(--accent); font-size:15px; border:1px solid var(--accent);
+  background:linear-gradient(135deg, rgba(88,196,221,.14), rgba(167,139,250,.14)); }
+#brand b { font-size:16px; letter-spacing:.04em; }
+#brand small { display:block; font-size:11px; color:var(--muted); letter-spacing:0; font-weight:400; margin-top:-3px; }
+#nav { padding:6px 10px; display:flex; flex-direction:column; gap:2px; }
+.nav { display:flex; align-items:center; gap:11px; padding:10px 12px; border-radius:11px; font-size:13.5px;
+  font-weight:600; color:var(--dim); text-align:left; transition:background .15s, color .15s; }
+.nav:hover { background:var(--hover); color:var(--txt); }
+.nav.on { background:var(--surf); color:var(--txt); box-shadow:inset 2px 0 0 var(--accent); }
+.nav i { font-style:normal; width:20px; text-align:center; font-size:15px; }
+#sidefoot { margin-top:auto; padding:14px; }
+.powercard { background:var(--surf); border:1px solid var(--border); border-radius:14px; padding:13px 14px; }
+.powercard .row { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.powercard b { font-size:13.5px; }
+.powercard p { font-size:11.5px; color:var(--muted); margin-top:6px; line-height:1.45; }
+
+/* ── Switch ────────────────────────────────────────────── */
+.switch { position:relative; width:42px; height:24px; flex:none; }
+.switch input { opacity:0; width:0; height:0; }
+.switch span { position:absolute; inset:0; background:var(--input); border:1px solid var(--border);
+  border-radius:20px; transition:.2s; cursor:pointer; }
+.switch span::before { content:""; position:absolute; width:16px; height:16px; left:3px; top:3px;
+  background:var(--dim); border-radius:50%; transition:.2s; }
+.switch input:checked + span { background:rgba(74,222,128,.18); border-color:var(--ok); }
+.switch input:checked + span::before { transform:translateX(18px); background:var(--ok); }
+
+/* ── Main ──────────────────────────────────────────────── */
+#main { flex:1; display:flex; flex-direction:column; min-width:0; }
+#top { display:flex; align-items:center; gap:12px; padding:14px 26px; border-bottom:1px solid var(--sep); }
+#title { font-weight:700; font-size:16px; flex:1; }
+#body { flex:1; overflow-y:auto; padding:22px 26px 34px; }
+.view { animation:rise .3s cubic-bezier(.2,.8,.3,1) both; max-width:1040px; margin:0 auto; }
+
+.pill { display:inline-flex; align-items:center; gap:8px; padding:5px 12px 5px 10px; border-radius:20px;
+  background:var(--surf); border:1px solid var(--border); font-size:12.5px; font-weight:600; color:var(--dim); }
+.pill::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--muted); }
+.pill.ready { color:var(--txt); } .pill.ready::before { background:var(--ok); animation:pulse 2s infinite; }
+.pill.starting::before { background:var(--warn); } .pill.error::before { background:var(--fail); }
+
+/* ── Buttons ───────────────────────────────────────────── */
+.btn { padding:10px 18px; border-radius:11px; font-weight:600; font-size:13.5px; background:var(--accent);
+  color:var(--btn-txt); transition:transform .12s, filter .15s, background .15s; display:inline-flex;
+  align-items:center; justify-content:center; gap:7px; }
+.btn:hover { filter:brightness(1.1); transform:translateY(-1px); }
+.btn:active { transform:none; }
+.btn.ghost { background:var(--input); color:var(--txt); border:1px solid var(--border); }
+.btn.ghost:hover { background:var(--hover); filter:none; }
+.btn.small { padding:6px 12px; font-size:12.5px; border-radius:9px; }
+.btn.warnbtn { background:rgba(248,113,113,.12); color:var(--fail); border:1px solid rgba(248,113,113,.35); }
+.btn[disabled] { opacity:.45; pointer-events:none; }
+
+/* ── Cards / layout ────────────────────────────────────── */
+.card { background:var(--surf); border:1px solid var(--border); border-radius:16px; }
+.h1 { font-size:22px; font-weight:700; letter-spacing:-.01em; }
+.sub { color:var(--muted); font-size:13.5px; margin-top:3px; }
+.cols { display:grid; grid-template-columns:minmax(300px, 430px) 1fr; gap:22px; align-items:start; }
+.sec { font-size:11.5px; font-weight:700; letter-spacing:.09em; color:var(--muted); text-transform:uppercase;
+  margin:0 0 10px 2px; }
+
+/* ── Camera ────────────────────────────────────────────── */
+.cam { position:relative; aspect-ratio:4/3; border-radius:18px; overflow:hidden; background:#0E0F13;
+  border:1px solid var(--border); }
+.cam img { width:100%; height:100%; object-fit:cover; display:block; }
+.cam .off { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
+  justify-content:center; gap:12px; text-align:center; padding:24px; color:var(--dim); }
+.cam .off .big { font-size:34px; }
+.chip { position:absolute; display:flex; align-items:center; gap:8px; padding:6px 13px; border-radius:16px;
+  background:rgba(21,22,27,.82); border:1px solid var(--border); font-size:12.5px; font-weight:600;
+  backdrop-filter:blur(8px); }
+.chip.tl { left:12px; top:12px; }
+.readout { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); min-width:200px;
+  padding:9px 18px 12px; border-radius:16px; background:rgba(21,22,27,.86); border:1px solid var(--border);
+  backdrop-filter:blur(8px); text-align:center; font-weight:700; font-size:14px; transition:opacity .15s;
+  white-space:nowrap; }
+.readout small { display:block; font-weight:500; color:var(--muted); font-size:11.5px; }
+.bar { height:3px; border-radius:2px; background:var(--border); margin-top:7px; overflow:hidden; }
+.bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .08s linear, background .15s; }
+.bar i.full { background:var(--ok); }
+.note { font-size:12.5px; color:var(--muted); margin-top:10px; line-height:1.5; }
+
+/* ── Gesture rows ──────────────────────────────────────── */
+.grow { display:grid; grid-template-columns:46px 1fr auto; gap:12px; align-items:center; padding:11px 14px;
+  border-radius:14px; background:var(--surf); border:1px solid var(--border); margin-bottom:8px;
+  transition:border-color .15s, background .15s; cursor:pointer; }
+.grow:hover { background:var(--hover); }
+.grow.active { border-color:var(--accent); box-shadow:inset 3px 0 0 var(--accent); }
+.grow .ico { font-size:26px; text-align:center; }
+.grow b { font-size:14px; display:block; }
+.bind { display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--dim); margin-top:2px; max-width:100%; }
+.bind em { font-style:normal; color:var(--accent); }
+.tag { font-size:10.5px; padding:1px 7px; border-radius:8px; border:1px solid var(--border); color:var(--muted); }
+.tag.ok { color:var(--ok); border-color:rgba(74,222,128,.4); }
+.fixed { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:8px; }
+.fx { padding:10px 13px; border-radius:12px; background:var(--surf); border:1px solid var(--border); font-size:12.5px; color:var(--dim); }
+.fx b { color:var(--txt); font-size:13px; display:block; }
+
+/* ── Picker (what a gesture does) ──────────────────────── */
+.seg { display:flex; gap:4px; padding:4px; background:var(--input); border:1px solid var(--border);
+  border-radius:12px; margin-bottom:14px; }
+.seg button { flex:1; padding:8px 10px; border-radius:9px; font-size:13px; font-weight:600; color:var(--dim); transition:.15s; }
+.seg button:hover { color:var(--txt); }
+.seg button.on { background:var(--surf); color:var(--txt); box-shadow:0 1px 4px var(--shadow); }
+.mk2.ok { color:var(--ok); } .mk2.warn { color:var(--warn); } .mk2.bad { color:var(--fail); }
+.tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; }
+.tile { display:flex; align-items:center; gap:9px; padding:10px 12px; border-radius:12px; background:var(--input);
+  border:1px solid var(--border); font-size:13px; font-weight:600; text-align:left; transition:.15s; }
+.tile:hover { background:var(--hover); }
+.tile.on { border-color:var(--accent); background:rgba(88,196,221,.1); }
+.tile i { font-style:normal; font-size:17px; }
+.group { font-size:11px; font-weight:700; color:var(--muted); letter-spacing:.08em; margin:14px 2px 7px; text-transform:uppercase; }
+.group:first-child { margin-top:0; }
+.field { width:100%; padding:11px 14px; border-radius:11px; background:var(--input); border:1px solid var(--border);
+  color:var(--txt); font-size:14px; outline:none; transition:border-color .2s; user-select:text; }
+.field:focus { border-color:var(--accent); }
+.field.bad { border-color:var(--fail); }
+.msg { font-size:12.5px; margin-top:7px; min-height:18px; }
+.msg.bad { color:var(--fail); } .msg.good { color:var(--ok); }
+.signin { margin-top:14px; padding:13px 14px; border-radius:13px; background:var(--input); border:1px solid var(--border); }
+.signin .line { display:flex; align-items:center; gap:9px; flex-wrap:wrap; font-size:13px; color:var(--dim); }
+.signin .line b { color:var(--txt); }
+.signin .acts { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+.link { color:var(--accent); font-size:12.5px; font-weight:600; }
+.link:hover { text-decoration:underline; }
+
+/* ── Browser cards ─────────────────────────────────────── */
+.bcards { display:grid; gap:8px; }
+.bcard { display:flex; align-items:center; gap:13px; padding:12px 14px; border-radius:13px; background:var(--input);
+  border:1px solid var(--border); text-align:left; transition:.15s; width:100%; }
+.bcard:hover { background:var(--hover); }
+.bcard.on { border-color:var(--accent); background:rgba(88,196,221,.1); }
+.bcard .av { width:36px; height:36px; border-radius:50%; background:linear-gradient(135deg, rgba(88,196,221,.25), rgba(167,139,250,.25));
+  display:flex; align-items:center; justify-content:center; font-weight:700; color:var(--txt); flex:none; }
+.bcard b { display:block; font-size:13.5px; }
+.bcard span { font-size:12px; color:var(--muted); }
+
+/* ── Wizard ────────────────────────────────────────────── */
+.dots { display:flex; gap:6px; margin-bottom:18px; }
+.dots i { flex:1; height:4px; border-radius:2px; background:var(--border); transition:background .25s; }
+.dots i.done { background:var(--accent); } .dots i.cur { background:var(--purple); }
+.stepcol { display:grid; grid-template-columns:minmax(280px, 400px) 1fr; gap:22px; align-items:start; }
+.gcard { padding:16px 18px 16px; }
+.ghead { display:grid; grid-template-columns:auto 1fr; gap:16px; align-items:center; }
+.gcard .huge { font-size:56px; line-height:1; }
+.gcard h2 { font-size:21px; }
+.gcard p { color:var(--dim); font-size:13.5px; margin-top:4px; }
+.detect { margin-top:16px; padding:10px 14px; border-radius:12px; background:var(--input); border:1px solid var(--border);
+  font-size:13px; color:var(--dim); transition:.2s; }
+.detect.seen { border-color:var(--accent); color:var(--txt); }
+.detect.done { border-color:var(--ok); color:var(--ok); background:rgba(74,222,128,.08); }
+.navrow { display:flex; align-items:center; gap:10px; margin-top:20px; }
+.navrow .sp { flex:1; }
+.sumrow { display:grid; grid-template-columns:40px 1fr auto; gap:12px; align-items:center; padding:10px 14px;
+  border-bottom:1px solid var(--sep); }
+.sumrow:last-child { border-bottom:none; }
+.sumrow .ico { font-size:22px; text-align:center; }
+.radios { display:grid; gap:8px; }
+.radio { display:flex; gap:12px; align-items:flex-start; padding:13px 15px; border-radius:13px; background:var(--input);
+  border:1px solid var(--border); text-align:left; width:100%; transition:.15s; }
+.radio:hover { background:var(--hover); }
+.radio.on { border-color:var(--accent); background:rgba(88,196,221,.1); }
+.radio b { display:block; font-size:13.5px; } .radio span { font-size:12.5px; color:var(--muted); }
+.radio::before { content:""; flex:none; width:16px; height:16px; margin-top:2px; border-radius:50%; border:2px solid var(--muted); }
+.radio.on::before { border-color:var(--accent); background:radial-gradient(var(--accent) 38%, transparent 42%); }
+.spin { width:16px; height:16px; border-radius:50%; border:2px solid var(--border); border-top-color:var(--accent); animation:spin .8s linear infinite; }
+.check { display:flex; align-items:center; gap:10px; padding:9px 0; font-size:13.5px; color:var(--dim); }
+.check .mk { width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:12px;
+  background:var(--input); border:1px solid var(--border); flex:none; }
+.check.ok { color:var(--txt); } .check.ok .mk { background:rgba(74,222,128,.15); border-color:var(--ok); color:var(--ok); }
+.check.bad .mk { background:rgba(248,113,113,.15); border-color:var(--fail); color:var(--fail); }
+
+/* ── Hand check ────────────────────────────────────────── */
+@keyframes pop { from { transform:scale(.6); opacity:0; } 25% { opacity:1; } to { transform:scale(1.06); opacity:.92; } }
+.cam .count { position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+  background:rgba(14,15,19,.58); backdrop-filter:blur(3px); font-size:128px; font-weight:800; color:var(--txt);
+  letter-spacing:-.03em; pointer-events:none; }
+.cam .count.on { display:flex; animation:pop .9s cubic-bezier(.2,.8,.3,1) both; }
+.cam .count.go { font-size:54px; color:var(--ok); }
+.cam .rec { position:absolute; right:12px; top:12px; display:none; align-items:center; gap:8px; padding:6px 13px;
+  border-radius:16px; background:rgba(21,22,27,.82); border:1px solid var(--border); font-size:12.5px; font-weight:600;
+  backdrop-filter:blur(8px); }
+.cam .rec.on { display:flex; }
+.cam .rec::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--fail); animation:pulse 1.1s infinite; }
+.recbar { height:6px; border-radius:3px; background:var(--border); margin-top:18px; overflow:hidden; }
+.recbar i { display:block; height:100%; width:0; background:var(--ok); border-radius:3px; transition:width .07s linear; }
+.bigbtn { margin-top:18px; width:100%; padding:14px 18px; font-size:15px; border-radius:13px; }
+.hint { font-size:12.5px; color:var(--muted); margin-top:10px; line-height:1.5; }
+.verdict { margin-top:16px; padding:13px 15px; border-radius:13px; border:1px solid var(--border); background:var(--input);
+  text-align:left; animation:rise .25s ease both; }
+.verdict b { display:flex; align-items:center; gap:9px; font-size:14.5px; }
+.verdict .mk { width:22px; height:22px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center;
+  font-size:12px; flex:none; }
+.verdict span.d { display:block; font-size:12.5px; color:var(--dim); margin-top:5px; }
+.verdict.ok { border-color:rgba(74,222,128,.55); background:rgba(74,222,128,.08); }
+.verdict.ok .mk { background:rgba(74,222,128,.16); color:var(--ok); }
+.verdict.warn { border-color:rgba(251,191,36,.55); background:rgba(251,191,36,.07); }
+.verdict.warn .mk { background:rgba(251,191,36,.16); color:var(--warn); }
+.verdict.bad { border-color:rgba(248,113,113,.55); background:rgba(248,113,113,.07); }
+.verdict.bad .mk { background:rgba(248,113,113,.16); color:var(--fail); }
+.split { display:flex; gap:6px; margin-top:10px; flex-wrap:wrap; }
+.split i { font-style:normal; font-size:11.5px; padding:2px 9px; border-radius:9px; background:var(--surf);
+  border:1px solid var(--border); color:var(--dim); }
+.split i.me { color:var(--ok); border-color:rgba(74,222,128,.4); }
+.pstrip { display:flex; gap:7px; margin-top:20px; flex-wrap:wrap; }
+.pchip { width:42px; height:42px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:20px;
+  background:var(--surf); border:1px solid var(--border); opacity:.5; transition:.2s; position:relative; }
+.pchip.cur { opacity:1; border-color:var(--accent); box-shadow:0 0 0 3px rgba(88,196,221,.14); }
+.pchip.ok { opacity:1; border-color:rgba(74,222,128,.6); }
+.pchip.warn { opacity:1; border-color:rgba(251,191,36,.6); }
+.pchip.bad { opacity:1; border-color:rgba(248,113,113,.6); }
+.pchip.skip { opacity:.3; }
+.pchip i { position:absolute; right:-4px; bottom:-4px; width:15px; height:15px; border-radius:50%; font-style:normal; font-size:9px;
+  display:flex; align-items:center; justify-content:center; background:var(--page); border:1px solid var(--border); font-weight:700; }
+.pchip.ok i { color:var(--ok); border-color:var(--ok); } .pchip.warn i { color:var(--warn); border-color:var(--warn); }
+.pchip.bad i { color:var(--fail); border-color:var(--fail); }
+
+.tag.warn { color:var(--warn); border-color:rgba(251,191,36,.45); }
+.tag.bad { color:var(--fail); border-color:rgba(248,113,113,.45); }
+.sumrow .bind em.ok { color:var(--dim); } .sumrow .bind em.warn { color:var(--warn); }
+.sumrow .bind em.bad { color:var(--fail); } .sumrow .bind em.skip { color:var(--muted); }
+@media (max-width: 980px) { .stepcol, .cols { grid-template-columns:1fr; } }
+
+/* ── Modal & toast ─────────────────────────────────────── */
+#modal { position:fixed; inset:0; background:rgba(8,9,12,.66); display:none; align-items:center; justify-content:center;
+  z-index:20; backdrop-filter:blur(3px); }
+#modal.on { display:flex; }
+.sheet { width:min(620px, 92vw); max-height:88vh; overflow-y:auto; background:var(--side); border:1px solid var(--border);
+  border-radius:20px; padding:22px 24px 20px; box-shadow:0 20px 60px var(--shadow); animation:rise .25s ease both; }
+.sheet h2 { font-size:19px; display:flex; align-items:center; gap:12px; }
+.sheet h2 .ico { font-size:30px; }
+.sheet .foot { display:flex; gap:10px; margin-top:20px; align-items:center; }
+.sheet .foot .sp { flex:1; }
+#toast { position:fixed; left:50%; bottom:26px; transform:translate(-50%, 20px); opacity:0; background:var(--surf);
+  border:1px solid var(--border); border-radius:14px; padding:11px 20px; font-size:13.5px; font-weight:600;
+  box-shadow:0 8px 30px var(--shadow); transition:.25s; z-index:30; pointer-events:none; max-width:80vw; }
+#toast.on { opacity:1; transform:translate(-50%, 0); }
+#toast.bad { border-color:var(--fail); color:var(--fail); }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div id="brand"><div class="gem">◈</div><div><b>G.I.L.</b><small>Gestures</small></div></div>
+    <nav id="nav"></nav>
+    <div id="sidefoot">
+      <div class="powercard">
+        <div class="row"><b id="powerLabel">Gestures off</b>
+          <label class="switch"><input type="checkbox" id="power"><span></span></label></div>
+        <p id="powerHint">Turn on to control your PC with your hands.</p>
+      </div>
+    </div>
+  </aside>
+  <section id="main">
+    <div id="top"><div id="title">Overview</div><div class="pill" id="pill"><span id="pillText">Off</span></div></div>
+    <div id="body"></div>
+  </section>
+</div>
+<div id="modal"></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* ───────────── helpers ───────────── */
+const $ = (s, r = document) => r.querySelector(s);
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === false || v == null) continue;
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "style") n.style.cssText = v;
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c));
+  return n;
+}
+async function rpc(method, ...args) {
+  try {
+    const r = await fetch("/api", { method: "POST", headers: { "Content-Type": "application/json", "X-GIL": "1" },
+      body: JSON.stringify({ method, args }) });
+    return (await r.json()).result;
+  } catch (e) { return null; }
+}
+let toastT;
+function toast(text, bad) {
+  const t = $("#toast"); t.textContent = text; t.className = "on" + (bad ? " bad" : "");
+  clearTimeout(toastT); toastT = setTimeout(() => t.className = "", 3200);
+}
+
+/* ───────────── state ───────────── */
+let S = null;            // everything the page needs, from the server
+let LIVE = {};           // the live gesture state
+let view = "overview";
+
+/* ONE camera <img> for the whole page; each step just moves it into its own box.
+   A browser keeps only ~6 connections per address, and removing an <img> from the
+   page does NOT close its stream — so a fresh <img> per step left a live stream
+   behind every time. After a few steps (or one Back) the new stream could not
+   connect and the camera stayed black, and the Test button's request queued behind
+   them. Here the stream is opened once, and closed on purpose when it's not shown. */
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+const CAM = document.createElement("img");
+CAM.alt = ""; CAM.style.display = "none";
+CAM.onerror = () => {                       // the stream dropped (camera restarted, hub busy): try again
+  if (!CAM.dataset.on) return;
+  delete CAM.dataset.on; CAM.src = BLANK;
+  setTimeout(syncCams, 1200);
+};
+
+const TYPE_ICON = { builtin: "⚡", open_url: "🌐", open_app: "🧩", none: "⛔" };
+const PHASE_TEXT = { off: "Off", starting: "Starting…", ready: "On", error: "Needs attention" };
+
+function describeBinding(b) {
+  if (!b) return "—";
+  return b.label || (b.type === "none" ? "Nothing" : "—");
+}
+function browserName() {
+  const bs = S.browsers, p = S.prefs;
+  const b = p.browser === "default" ? bs.find(x => x.default) : bs.find(x => x.id === p.browser);
+  if (!b) return "your default browser";
+  const prof = (b.profiles || []).find(x => x.dir === p.profile);
+  return prof ? `${b.name} · ${prof.name}${prof.email ? " (" + prof.email + ")" : ""}` : b.name;
+}
+
+/* ───────────── live updates ───────────── */
+function applyLive(live) {
+  LIVE = live || {};
+  const phase = LIVE.phase || "off";
+  const pill = $("#pill"); pill.className = "pill " + phase;
+  $("#pillText").textContent = phase === "ready" && LIVE.learning ? "Trying gestures" : PHASE_TEXT[phase];
+  $("#power").checked = !!LIVE.on;
+  $("#powerLabel").textContent = LIVE.on ? "Gestures on" : "Gestures off";
+  $("#powerHint").textContent = !LIVE.on ? "Turn on to control your PC with your hands."
+    : phase === "error" ? LIVE.message : "You'll see a small badge on your screen while it's on.";
+  syncCams();
+  // camera overlays
+  document.querySelectorAll("[data-readout]").forEach(r => {
+    const name = LIVE.target_name || LIVE.gesture_name;
+    const show = LIVE.on && LIVE.hand && name;
+    r.style.opacity = show ? 1 : 0;
+    if (show) {
+      r.firstChild.textContent = name;
+      r.querySelector("small").textContent = LIVE.learning ? "Setup — nothing will run"
+        : LIVE.state === "scanning" ? (LIVE.action_text ? "Scanning → " + LIVE.action_text : "Scanning…")
+        : LIVE.state === "settling" ? "Hold it steady…" : LIVE.state === "done" ? "Done — change gesture to go again"
+        : LIVE.state === "paused" ? "Hold on a moment…" : (LIVE.action_text || "");
+      const i = r.querySelector(".bar i"); i.style.width = (LIVE.progress * 100) + "%"; i.className = LIVE.progress >= 1 ? "full" : "";
+    }
+  });
+  document.querySelectorAll("[data-status]").forEach(c => {
+    c.textContent = phase === "ready" ? (LIVE.mode === "cursor" ? "Cursor mode" : "Gestures on")
+      : phase === "starting" ? (LIVE.message || "Starting…") : phase === "error" ? LIVE.message : "Gestures off";
+  });
+  document.querySelectorAll(".grow").forEach(r => {
+    const on = LIVE.on && LIVE.hand && LIVE.target === r.dataset.id;
+    r.classList.toggle("active", !!on);
+    const i = r.querySelector(".bar i"); if (i) { i.style.width = on ? LIVE.progress * 100 + "%" : "0"; i.className = on && LIVE.progress >= 1 ? "full" : ""; }
+  });
+  if (view === "setup") wizardLive();
+}
+function syncCams() {
+  // on only while it's actually in the page, gestures are on, and the window is visible
+  const want = !!(LIVE.on && document.visibilityState === "visible" && CAM.isConnected);
+  if (want && !CAM.dataset.on) { CAM.dataset.on = 1; CAM.src = "/preview.mjpg?" + Date.now(); }
+  if (!want && CAM.dataset.on) { delete CAM.dataset.on; CAM.src = BLANK; }          // this is what closes the stream
+  const off = CAM.parentElement && CAM.parentElement.querySelector(".off");
+  CAM.style.display = want ? "" : "none"; if (off) off.style.display = want ? "none" : "";
+}
+document.addEventListener("visibilitychange", syncCams);
+
+function connect() {
+  const es = new EventSource("/events");
+  es.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.type === "live") applyLive(m.live);
+    else if (m.type === "view") go(m.view);
+  };
+  es.onerror = () => { es.close(); setTimeout(connect, 1500); };
+}
+
+/* ───────────── navigation ───────────── */
+const NAV = [["overview", "◈", "Overview"], ["setup", "✦", "Setup guide"], ["settings", "⚙", "Settings"]];
+function drawNav() {
+  const n = $("#nav"); n.textContent = "";
+  for (const [id, ic, label] of NAV)
+    n.append(el("button", { class: "nav" + (view === id ? " on" : ""), onclick: () => go(id) }, el("i", { text: ic }), label));
+  $("#title").textContent = NAV.find(x => x[0] === view)[2];
+}
+function go(v) {
+  if (view === "setup" && v !== "setup") leaveWizard(false);
+  view = v; drawNav();
+  const b = $("#body"); b.textContent = "";
+  if (v === "overview") b.append(viewOverview());
+  else if (v === "settings") b.append(viewSettings());
+  else { b.append(viewWizard()); }
+  b.scrollTop = 0; applyLive(LIVE);
+}
+
+/* ───────────── overview ───────────── */
+function camBox(extras) {
+  const box = el("div", { class: "cam" }, CAM,
+    el("div", { class: "off" }, el("div", { class: "big", text: "🖐️" }),
+      el("div", { text: "The camera is off." }),
+      el("button", { class: "btn", onclick: () => setPower(true) }, "Turn on gestures")),
+    el("div", { class: "chip tl" }, el("span", { "data-status": 1, text: "Gestures off" })),
+    el("div", { class: "readout", "data-readout": 1, style: "opacity:0" }, el("span"), el("small"),
+      el("div", { class: "bar" }, el("i"))),
+    ...(extras || []));
+  setTimeout(syncCams, 0);                  // once the box is in the page
+  return box;
+}
+
+function gestureRow(g) {
+  const b = S.bindings[g.id];
+  const row = el("div", { class: "grow", "data-id": g.id, onclick: () => openEditor(g.id) },
+    el("div", { class: "ico", text: g.icon }),
+    el("div", {}, el("b", { text: g.name }),
+      el("div", { class: "bind" }, el("span", { text: TYPE_ICON[b.type] || "" }), el("em", { text: describeBinding(b) }),
+        b.signed_in ? el("span", { class: "tag ok", text: "signed in ✓" }) : null),
+      el("div", { class: "bar" }, el("i"))),
+    el("div", { style: "display:flex;gap:6px" },
+      el("button", { class: "btn ghost small", onclick: e => { e.stopPropagation(); testGesture(g.id); } }, "Test"),
+      el("button", { class: "btn ghost small", onclick: e => { e.stopPropagation(); openEditor(g.id); } }, "Change")));
+  return row;
+}
+
+function viewOverview() {
+  const left = el("div", {}, camBox(),
+    el("p", { class: "note", text: "G.I.L. scans a gesture for a moment before it runs — hold it steady until the bar fills. The badge on your screen always says what's about to happen." }),
+    el("div", { style: "margin-top:14px" }, el("button", { class: "btn ghost", onclick: () => go("setup") }, "✦  Run the guided setup")));
+  const right = el("div", {}, el("div", { class: "sec", text: "What your gestures do" }),
+    ...S.gestures.map(gestureRow),
+    el("div", { class: "sec", style: "margin-top:20px", text: "Always on — set by G.I.L." }),
+    el("div", { class: "fixed" }, ...S.fixed.map(f => el("div", { class: "fx" }, el("b", { text: f.icon + "  " + f.name }), f.does))));
+  return el("div", { class: "view" },
+    el("div", { class: "h1", text: "Control your PC with your hands" }),
+    el("div", { class: "sub", text: "G.I.L. recognises the gestures below. You choose what each one does." }),
+    el("div", { class: "cols", style: "margin-top:20px" }, left, right));
+}
+
+async function testGesture(id) {
+  const r = await rpc("test", id);
+  toast(r ? r.message : "Couldn't run that.", !(r && r.ok));
+}
+async function setPower(on) {
+  const r = await rpc("toggle", on);
+  if (r) { applyLive(r.live); if (on && r.live.phase === "error") toast(r.live.message, true); else if (!on) toast("Gestures are off."); }
+}
+$("#power").addEventListener("change", e => setPower(e.target.checked));
+
+/* ───────────── "what does it do" picker ───────────── */
+function tabOf(b) { return b.type === "builtin" ? "quick" : b.type === "open_url" ? "site" : b.type === "open_app" ? "app" : b.type === "none" ? "none" : "quick"; }
+
+function makePicker(initial, onChange) {
+  const st = { tab: tabOf(initial), action: initial.action || "", url: initial.type === "open_url" ? initial.target : "",
+    app: initial.type === "open_app" ? initial.target : "", signed: !!initial.signed_in, parsed: null };
+  const root = el("div", { class: "picker" });
+  const body = el("div");
+  const tabs = el("div", { class: "seg" });
+  const changed = () => onChange && onChange();
+
+  function drawTabs() {
+    tabs.textContent = "";
+    for (const [id, label] of [["quick", "⚡ Quick action"], ["site", "🌐 Website"], ["app", "🧩 App"], ["none", "⛔ Nothing"]])
+      tabs.append(el("button", { class: st.tab === id ? "on" : "", onclick: () => { st.tab = id; drawTabs(); drawBody(); changed(); } }, label));
+  }
+  function drawBody() {
+    body.textContent = "";
+    if (st.tab === "quick") {
+      const groups = {};
+      for (const q of S.quick) (groups[q.group] = groups[q.group] || []).push(q);
+      for (const [g, items] of Object.entries(groups))
+        body.append(el("div", { class: "group", text: g }), el("div", { class: "tiles" },
+          ...items.map(q => el("button", { class: "tile" + (st.action === q.id ? " on" : ""),
+            onclick: () => { st.action = q.id; drawBody(); changed(); } }, el("i", { text: q.icon }), q.label))));
+      if (st.action === "gestures_off")
+        body.append(el("p", { class: "note", text: "This closes gesture mode and the camera. To bring it back, tell G.I.L. “turn on gestures”, or use the Gestures tray menu or the Settings tab." }));
+    } else if (st.tab === "site") drawSite();
+    else if (st.tab === "app") drawApp();
+    else body.append(el("p", { class: "note", text: "This gesture won't do anything. You can pick an action for it later." }));
+  }
+
+  function drawSite() {
+    const msg = el("div", { class: "msg" });
+    const sign = el("div");
+    const field = el("input", { class: "field", placeholder: "Paste a link, e.g. https://mail.google.com", value: st.url, spellcheck: "false" });
+    let t;
+    async function parse() {
+      const text = field.value.trim(); st.url = text; st.parsed = null; st.signed = false;
+      if (!text) { msg.textContent = ""; msg.className = "msg"; sign.textContent = ""; changed(); return; }
+      const r = await rpc("parse", text);
+      if (field.value.trim() !== text) return;
+      if (!r || !r.ok || r.type !== "open_url") {
+        field.classList.add("bad"); msg.className = "msg bad";
+        msg.textContent = r && r.ok ? "That looks like an app, not a website." : (r ? r.error : "Couldn't check that link.");
+        sign.textContent = ""; changed(); return;
+      }
+      field.classList.remove("bad"); msg.className = "msg good"; msg.textContent = "✓ " + r.label;
+      st.parsed = r; drawSignin(sign, st, changed); changed();
+    }
+    field.addEventListener("input", () => { clearTimeout(t); t = setTimeout(parse, 250); });
+    body.append(field, msg,
+      el("div", { class: "group", text: "One-tap sites" }),
+      el("div", { class: "tiles" }, ...S.sites.map(s => el("button", { class: "tile",
+        onclick: () => { field.value = s.url; parse(); } }, el("i", { text: s.icon }), s.name))),
+      sign);
+    if (st.url) parse();
+  }
+
+  function drawApp() {
+    const msg = el("div", { class: "msg" });
+    const field = el("input", { class: "field", placeholder: "App name, like spotify — or whatsapp://", value: st.app, spellcheck: "false" });
+    field.addEventListener("input", async () => {
+      st.app = field.value.trim();
+      if (!st.app) { msg.textContent = ""; changed(); return; }
+      const r = await rpc("parse", st.app);
+      field.classList.toggle("bad", !r || !r.ok);
+      msg.className = "msg " + (r && r.ok ? "good" : "bad"); msg.textContent = r && r.ok ? "✓ Opens " + r.label : (r ? r.error : "");
+      changed();
+    });
+    body.append(field, msg, el("div", { class: "group", text: "Common apps" }),
+      el("div", { class: "tiles" }, ...S.apps.map(a => el("button", { class: "tile",
+        onclick: () => { field.value = a.target; field.dispatchEvent(new Event("input")); } }, el("i", { text: a.icon }), a.name))),
+      el("p", { class: "note", text: "Apps like WhatsApp and Spotify stay signed in on their own — no setup needed." }));
+  }
+
+  drawTabs(); drawBody(); root.append(tabs, body);
+  return {
+    root,
+    raw() {
+      if (st.tab === "quick") return st.action ? { type: "builtin", action: st.action } : null;
+      if (st.tab === "site") return st.url ? { type: "open_url", target: st.url, signed_in: st.signed } : null;
+      if (st.tab === "app") return st.app ? { type: "open_app", target: st.app } : null;
+      return { type: "none" };
+    },
+  };
+}
+
+/* The sign-in block: which browser profile the link opens in, and a way to see for yourself */
+function drawSignin(host, st, changed) {
+  host.textContent = "";
+  const r = st.parsed; if (!r) return;
+  const verdict = el("div");
+  const line = el("div", { class: "line" }, "Opens in", el("b", { text: browserName() }),
+    el("button", { class: "link", onclick: () => chooseBrowser(() => drawSignin(host, st, changed)) }, "Change"));
+  const acts = el("div", { class: "acts" });
+  if (r.google && S.account)
+    host.append(el("div", { class: "signin" }, line,
+      el("div", { class: "msg good", text: "✓ Uses the Google account of that profile: " + S.account }), acts));
+  else host.append(el("div", { class: "signin" }, line, acts));
+  const sign = host.firstChild;
+  function ask() {
+    acts.textContent = "";
+    if (st.signed) { acts.append(el("span", { class: "tag ok", text: "You confirmed you're signed in ✓" }),
+      el("button", { class: "btn ghost small", onclick: () => { st.signed = false; changed(); ask(); } }, "Check again")); return; }
+    acts.append(el("button", { class: "btn ghost small", onclick: async () => {
+      const res = await rpc("check", st.url); toast(res ? res.message : "Couldn't open it.", !(res && res.ok));
+      if (res && res.ok) { acts.textContent = "";
+        acts.append(el("span", { style: "font-size:13px;color:var(--dim);align-self:center", text: "Did it open signed in?" }),
+          el("button", { class: "btn small", onclick: () => { st.signed = true; changed(); ask(); } }, "Yes, I'm signed in"),
+          el("button", { class: "btn ghost small", onclick: () => { acts.textContent = ""; acts.append(el("div", { class: "note", style: "margin:0",
+            text: "Sign in on the page that opened — it's saved in that browser profile, so you only do it once. G.I.L. never sees your password. Then press Check again." }),
+            el("button", { class: "btn ghost small", onclick: ask }, "Check again")); } }, "No — I need to sign in")); } } },
+      "Open it to check sign-in"));
+  }
+  ask();
+}
+
+/* Pick the browser profile the user is signed in with */
+function browserCards(onPick) {
+  const wrap = el("div", { class: "bcards" });
+  const cur = { b: S.prefs.browser, p: S.prefs.profile };
+  function draw() {
+    wrap.textContent = "";
+    const def = S.browsers.find(b => b.default);
+    const add = (browser, profile, title, subtitle, initial) => {
+      const on = cur.b === browser && cur.p === profile;
+      wrap.append(el("button", { class: "bcard" + (on ? " on" : ""), onclick: async () => {
+        const r = await rpc("set_browser", browser, profile);
+        if (!r || !r.ok) { toast(r ? r.error : "Couldn't save that.", true); return; }
+        S.prefs.browser = browser; S.prefs.profile = profile; S.account = r.account || ""; cur.b = browser; cur.p = profile;
+        draw(); onPick && onPick(r);
+      } }, el("div", { class: "av", text: initial }), el("div", {}, el("b", { text: title }), el("span", { text: subtitle }))));
+    };
+    for (const b of S.browsers) {
+      if (!b.profiles.length) add(b.id, "", b.name, b.default ? "Default browser" : "Installed", b.name[0]);
+      for (const p of b.profiles)
+        add(b.id, p.dir, `${b.name} — ${p.name}`, (p.email || "No Google account in this profile") + (b.default ? " · default browser" : ""), (p.name || b.name)[0].toUpperCase());
+    }
+    add("default", "", "Whatever Windows opens", def ? "Uses " + def.name + " and its last-used profile" : "Your default browser", "↗");
+  }
+  draw(); return wrap;
+}
+function chooseBrowser(done) {
+  const sheet = el("div", { class: "sheet" }, el("h2", { text: "Where are you signed in?" }),
+    el("p", { class: "sub", text: "Links open in this browser profile, so your accounts are already signed in." }),
+    el("div", { style: "margin-top:14px" }, browserCards(() => {})),
+    el("div", { class: "foot" }, el("div", { class: "sp" }), el("button", { class: "btn", onclick: () => { closeModal(); done && done(); } }, "Done")));
+  openModal(sheet);
+}
+
+/* ───────────── editor modal ───────────── */
+function openModal(sheet) { const m = $("#modal"); m.textContent = ""; m.append(sheet); m.classList.add("on"); }
+function closeModal() { $("#modal").classList.remove("on"); $("#modal").textContent = ""; }
+$("#modal").addEventListener("mousedown", e => { if (e.target.id === "modal") closeModal(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
+
+function openEditor(id) {
+  const g = S.gestures.find(x => x.id === id);
+  const picker = makePicker(S.bindings[id]);
+  const err = el("div", { class: "msg bad" });
+  const sheet = el("div", { class: "sheet" },
+    el("h2", {}, el("span", { class: "ico", text: g.icon }), g.name),
+    el("p", { class: "sub", style: "margin-bottom:16px", text: g.how }),
+    picker.root, err,
+    el("div", { class: "foot" },
+      el("button", { class: "btn ghost", onclick: async () => { const raw = picker.raw(); if (!raw) return;
+        const r = await rpc("bind", id, raw); if (r && r.ok) { S.bindings[id] = r.binding; await testGesture(id); } else err.textContent = r ? r.error : ""; } }, "Save & test"),
+      el("div", { class: "sp" }),
+      el("button", { class: "btn ghost", onclick: closeModal }, "Cancel"),
+      el("button", { class: "btn", onclick: async () => {
+        const raw = picker.raw(); if (!raw) { err.textContent = "Choose what this gesture should do."; return; }
+        const r = await rpc("bind", id, raw);
+        if (!r || !r.ok) { err.textContent = r ? r.error : "Couldn't save that."; return; }
+        S.bindings[id] = r.binding; closeModal(); toast(g.name + " → " + r.binding.label); go(view); } }, "Save")));
+  openModal(sheet);
+}
+
+/* ───────────── settings ───────────── */
+function startupRadios(onPick) {
+  const opts = [["ask", "Ask me each time", "G.I.L. asks “turn on gesture detection?” when it starts."],
+    ["on", "Always turn on", "Gestures start with G.I.L. — the badge shows while they're on."],
+    ["off", "Don't turn on automatically", "Say “turn on gestures” when you want them."]];
+  const wrap = el("div", { class: "radios" });
+  (function draw() {
+    wrap.textContent = "";
+    for (const [v, t, d] of opts) wrap.append(el("button", { class: "radio" + (S.prefs.startup === v ? " on" : ""),
+      onclick: async () => { await rpc("pref", "startup", v); S.prefs.startup = v; draw(); onPick && onPick(v); } },
+      el("div", {}, el("b", { text: t }), el("span", { text: d }))));
+  })();
+  return wrap;
+}
+function holdSeg() {
+  const wrap = el("div");
+  (function draw() {
+    wrap.textContent = "";
+    wrap.append(el("div", { class: "seg" }, ...[["quick", "Quick"], ["normal", "Normal"], ["careful", "Careful"]].map(([v, t]) =>
+      el("button", { class: S.prefs.hold === v ? "on" : "", onclick: async () => { await rpc("pref", "hold", v); S.prefs.hold = v; draw(); } }, t))),
+      el("p", { class: "note", style: "margin-top:-4px", text: "Careful asks you to hold each gesture a bit longer, so a wave at someone doesn't trigger anything." }));
+  })();
+  return wrap;
+}
+function viewSettings() {
+  return el("div", { class: "view" },
+    el("div", { class: "h1", text: "Settings" }), el("div", { class: "sub", text: "How gestures behave on this PC." }),
+    el("div", { class: "card", style: "padding:20px;margin-top:18px" }, el("div", { class: "sec", text: "Where you're signed in" }),
+      el("p", { class: "note", style: "margin:-4px 0 12px", text: "Gesture links open in this browser profile — pick the one where Gmail, YouTube and your other accounts are already signed in." }),
+      browserCards()),
+    el("div", { class: "card", style: "padding:20px;margin-top:16px" }, el("div", { class: "sec", text: "When G.I.L. starts" }), startupRadios()),
+    el("div", { class: "card", style: "padding:20px;margin-top:16px" }, el("div", { class: "sec", text: "How long to hold a gesture" }), holdSeg()),
+    el("div", { class: "card", style: "padding:20px;margin-top:16px;display:flex;gap:10px;align-items:center" },
+      el("div", { style: "flex:1" }, el("b", { text: "Start over" }), el("div", { class: "note", style: "margin:0", text: "Put every gesture back to G.I.L.'s defaults." })),
+      el("button", { class: "btn warnbtn", onclick: async () => { const r = await rpc("reset"); if (r) { S.bindings = r.bindings; toast("Gestures are back to the defaults."); } } }, "Reset gestures")));
+}
+
+/* ───────────── guided setup ───────────── */
+let W = null;
+function steps() {
+  return [{ k: "welcome" }, { k: "accounts" }, ...S.gestures.map(g => ({ k: "gesture", g })), { k: "cursor" }, { k: "startup" }, { k: "done" }];
+}
+function viewWizard() {
+  W = W || { i: 0, seen: {}, res: {}, tries: {}, started: false, picker: null };
+  if (!W.started) { W.started = true; rpc("record_reset"); rpc("learn", true).then(r => { W.learnErr = r && !r.ok ? r.message : ""; if (view === "setup") drawWizard(); }); }
+  const root = el("div", { class: "view", id: "wiz" });
+  setTimeout(drawWizard, 0);
+  return root;
+}
+function leaveWizard(finished, keepOn) {
+  if (W && W.started) rpc("learn", false, !!keepOn);
+  regStop();
+  W = null;
+}
+function drawWizard() {
+  const root = $("#wiz"); if (!root || !W) return;
+  const list = steps(), s = list[W.i];
+  root.textContent = "";
+  root.append(el("div", { class: "dots" }, ...list.map((_, i) => el("i", { class: i < W.i ? "done" : i === W.i ? "cur" : "" }))));
+  if (s.k === "welcome") root.append(stepWelcome());
+  else if (s.k === "accounts") root.append(stepAccounts());
+  else if (s.k === "gesture") root.append(stepGesture(s.g));
+  else if (s.k === "cursor") root.append(stepCursor());
+  else if (s.k === "startup") root.append(stepStartup());
+  else root.append(stepDone());
+  applyLive(LIVE);
+}
+function nav(back, next, nextLabel, opts = {}) {
+  return el("div", { class: "navrow" },
+    back ? el("button", { class: "btn ghost", onclick: back }, "Back") : null,
+    el("div", { class: "sp" }),
+    opts.skip ? el("button", { class: "link", onclick: opts.skip }, opts.skipLabel || "Skip") : null,
+    el("button", { class: "btn", id: "nextBtn", onclick: next }, nextLabel || "Continue"));
+}
+function enter(i) {
+  regStop();                                        // a countdown or recording belongs to the step it started on
+  W.i = Math.max(0, Math.min(steps().length - 1, i));
+  const s = steps()[W.i];
+  if (s.k === "gesture") delete W.seen[s.g.id];     // every visit is a fresh try — a ✓ from last time isn't a test
+  if (s.k === "cursor") { delete W.seen.index_point; delete W.seen.pinch; }
+  drawWizard();
+}
+function prev() { enter(W.i - 1); }
+function nextStep() { enter(W.i + 1); }
+
+function stepWelcome() {
+  const cam = camBox();
+  const checks = el("div", { id: "wchecks" });
+  return el("div", {},
+    el("div", { class: "h1", text: "Let's set up your gestures" }),
+    el("div", { class: "sub", text: "About two minutes. G.I.L. recognises eight hand gestures — you choose what each one does." }),
+    el("div", { class: "cols", style: "margin-top:20px" }, cam,
+      el("div", {}, el("div", { class: "card", style: "padding:18px 20px" }, checks,
+        el("p", { class: "note", text: "While you set up, G.I.L. only watches — nothing runs when you try a gesture." })),
+        W.learnErr ? el("div", { class: "msg bad", style: "margin-top:12px", text: W.learnErr }) : null,
+        el("div", { class: "card", style: "padding:16px 20px;margin-top:14px" },
+          el("b", { text: "You'll go through" }),
+          el("div", { class: "note", style: "margin-top:6px", text: "1. Where you're signed in (so links open ready to use)   2. Each gesture — try it, then pick what it does   3. When G.I.L. should start them." })))),
+    nav(null, nextStep, "Start", { skip: skipSetup, skipLabel: "Not now" }));
+}
+function welcomeChecks() {
+  const c = $("#wchecks"); if (!c) return;
+  const row = (ok, text) => el("div", { class: "check " + (ok === true ? "ok" : ok === false ? "bad" : "") },
+    el("div", { class: "mk" }, ok === true ? "✓" : ok === false ? "!" : el("div", { class: "spin" })), text);
+  const p = LIVE.phase;
+  c.textContent = "";
+  c.append(row(p === "ready" ? true : p === "error" ? false : null, p === "error" ? LIVE.message : p === "ready" ? "Camera and hand detection are working" : "Starting the camera…"),
+    row(S.browsers.length ? true : null, S.browsers.length ? "Found " + S.browsers.map(b => b.name).join(", ") : "Looking for your browsers…"));
+}
+
+async function preselectProfile() {
+  // Offer the profile most likely to be the one in daily use: the default
+  // browser's last-used profile that has a Google account.
+  if (S.prefs.browser !== "default" || S.prefs.profile || (W && W.picked)) return;
+  if (W) W.picked = true;
+  const b = S.browsers.find(x => x.default) || S.browsers[0];
+  const p = b && (b.profiles.find(x => x.email) || b.profiles[0]);
+  if (!b || !p) return;
+  const r = await rpc("set_browser", b.id, p.dir);
+  if (r && r.ok) { S.prefs.browser = b.id; S.prefs.profile = p.dir; S.account = r.account || ""; if (view === "setup" && steps()[W.i].k === "accounts") drawWizard(); }
+}
+function stepAccounts() {
+  preselectProfile();
+  return el("div", {},
+    el("div", { class: "h1", text: "Where are you signed in?" }),
+    el("div", { class: "sub", text: "Gestures can open your sites. To save you the sign-in every time, links open in the browser profile you use every day — pick it here." }),
+    el("div", { class: "card", style: "padding:18px;margin-top:18px" }, browserCards()),
+    el("p", { class: "note", text: "G.I.L. only chooses which profile opens the page. It never reads your passwords or cookies — your browser keeps those." }),
+    nav(prev, nextStep));
+}
+
+function stepGesture(g) {
+  const idx = S.gestures.indexOf(g);
+  const detect = el("div", { class: "detect", id: "detect" }, "Try it: make this gesture in front of the camera.");
+  const picker = makePicker(S.bindings[g.id]);
+  W.picker = picker;
+  const err = el("div", { class: "msg bad" });
+  async function save(goNext) {
+    const raw = picker.raw();
+    if (!raw) { err.textContent = "Choose what this gesture should do — or pick “Nothing”."; return; }
+    const r = await rpc("bind", g.id, raw);
+    if (!r || !r.ok) { err.textContent = r ? r.error : "Couldn't save that."; return; }
+    S.bindings[g.id] = r.binding; err.textContent = "";
+    if (goNext) nextStep();
+  }
+  const cam = camBox(cameraExtras()); cam.style.marginTop = "16px"; cam.style.aspectRatio = "16/10";
+  return el("div", {},
+    el("div", { style: "font-size:12px;color:var(--muted);font-weight:700;letter-spacing:.08em;margin-bottom:10px", text: `GESTURE ${idx + 1} OF ${S.gestures.length}` }),
+    el("div", { class: "stepcol" },
+      el("div", {}, el("div", { class: "card gcard" },
+        el("div", { class: "ghead" }, el("div", { class: "huge", text: g.icon }),
+          el("div", {}, el("h2", { text: g.name }), el("p", { text: g.how }),
+            el("p", { style: "font-size:12.5px;color:var(--muted)", text: `Hold it for about ${g.hold} seconds.` }))), detect), cam,
+        regPanel(g)),
+      el("div", {}, el("div", { class: "h1", style: "font-size:18px;margin-bottom:12px", text: "What should it do?" }),
+        el("div", { class: "card", style: "padding:18px" }, picker.root, err))),
+    el("div", { class: "navrow" }, el("button", { class: "btn ghost", onclick: () => { prev(); } }, "Back"), el("div", { class: "sp" }),
+      el("button", { class: "btn ghost", onclick: async () => { await save(false); if (!err.textContent) { const r = await rpc("test", g.id); toast(r ? r.message : "", !(r && r.ok)); } } }, "Test it"),
+      el("button", { class: "btn", onclick: () => save(true) }, idx === S.gestures.length - 1 ? "Save & continue" : "Save & next")));
+}
+
+function stepCursor() {
+  const poses = ["index_point", "pinch"].map(id => (S.poses || []).find(p => p.id === id)).filter(Boolean);
+  W.cursorPose = W.cursorPose || "index_point";
+  const pose = poses.find(p => p.id === W.cursorPose) || poses[0];
+  const detect = el("div", { class: "detect", id: "detect" }, "Try it: make this gesture in front of the camera.");
+  const cam = camBox(cameraExtras()); cam.style.marginTop = "16px"; cam.style.aspectRatio = "16/10";
+  const how = [
+    ["☝️", "Point and hold still", "A moment of steady pointing starts cursor mode — waving a hand past does nothing."],
+    ["🖱️", "Point to move", "The pointer follows only while you point. Any other hand shape leaves it where it is."],
+    ["🤏", "Pinch to click", "Touch thumb and index fingertip. Hold the pinch and move to drag."],
+    ["✌️", "Peace to right-click", "Hold it for a moment."],
+    ["✊", "Fist to leave", "Cursor mode also switches itself off when you stop pointing for a few seconds."],
+  ];
+  return el("div", {},
+    el("div", { style: "font-size:12px;color:var(--muted);font-weight:700;letter-spacing:.08em;margin-bottom:10px", text: "CURSOR MODE" }),
+    el("div", { class: "stepcol" },
+      el("div", {}, el("div", { class: "card gcard" },
+        el("div", { class: "ghead" }, el("div", { class: "huge", text: pose.icon }),
+          el("div", {}, el("h2", { text: pose.name }), el("p", { text: pose.how }),
+            el("p", { style: "font-size:12.5px;color:var(--muted)", text: "Check both, so G.I.L. knows your hand." }))),
+        el("div", { class: "seg", style: "margin-top:14px" }, ...poses.map(p =>
+          el("button", { class: p.id === pose.id ? "on" : "", onclick: () => { W.cursorPose = p.id; drawWizard(); } },
+            p.name, W.res[p.id] ? el("span", { class: "mk2 " + W.res[p.id].verdict, text: " " + MARK[W.res[p.id].verdict] }) : null))),
+        detect), cam, regPanel(pose)),
+      el("div", {}, el("div", { class: "h1", style: "font-size:18px;margin-bottom:12px", text: "How the pointer works" }),
+        el("div", { class: "card", style: "padding:6px 4px" }, ...how.map(([ic, t, d]) =>
+          el("div", { class: "sumrow", style: "grid-template-columns:40px 1fr" }, el("div", { class: "ico", text: ic }),
+            el("div", {}, el("b", { text: t }), el("div", { class: "note", style: "margin:2px 0 0", text: d }))))))),
+    nav(prev, nextStep));
+}
+
+function stepStartup() {
+  return el("div", {},
+    el("div", { class: "h1", text: "When should gestures start?" }),
+    el("div", { class: "sub", text: "G.I.L. can ask each time it starts, or just turn them on for you." }),
+    el("div", { style: "margin-top:18px" }, startupRadios()),
+    el("div", { class: "sec", style: "margin-top:24px", text: "How long to hold a gesture" }), holdSeg(),
+    nav(prev, nextStep));
+}
+
+function pointerRow() {
+  const tag = id => { const r = W && W.res[id]; return r ? el("span", { class: "tag " + r.verdict, text: poseName(id) + (r.verdict === "ok" ? " ✓" : r.verdict === "warn" ? " — sometimes missed" : " — not recognised") }) : null; };
+  return el("div", { class: "sumrow" }, el("div", { class: "ico", text: "☝️" }),
+    el("div", {}, el("b", { text: "Cursor mode" }), el("div", { class: "bind" }, el("em", { text: "Point to move · pinch to click · fist to leave" }), tag("index_point"), tag("pinch"))),
+    el("span"));
+}
+
+function stepDone() {
+  const rows = S.gestures.map(g => {
+    const b = S.bindings[g.id];
+    const chk = W && W.res[g.id];
+    return el("div", { class: "sumrow" }, el("div", { class: "ico", text: g.icon }),
+      el("div", {}, el("b", { text: g.name }), el("div", { class: "bind" }, el("span", { text: TYPE_ICON[b.type] }), el("em", { text: describeBinding(b) }),
+        b.signed_in ? el("span", { class: "tag ok", text: "signed in ✓" }) : null,
+        chk ? el("span", { class: "tag " + chk.verdict, text: chk.verdict === "ok" ? "recognised ✓" : chk.verdict === "warn" ? "sometimes missed" : "not recognised" }) : null)),
+      b.type === "none" ? el("span") : el("button", { class: "btn ghost small", onclick: () => testGesture(g.id) }, "Test"));
+  });
+  return el("div", {},
+    el("div", { class: "h1", text: "You're all set" }),
+    el("div", { class: "sub", text: "Here's what each gesture does. Gestures stay on — look for the badge on your screen." }),
+    el("div", { class: "card", style: "margin-top:18px" }, ...rows, pointerRow()),
+    nav(prev, async () => { await rpc("pref", "setup_done", true); S.prefs.setup_done = true; leaveWizard(true, true); go("overview"); toast("All set — gestures are on."); }, "Finish"));
+}
+async function skipSetup() {
+  await rpc("pref", "setup_done", true); S.prefs.setup_done = true; leaveWizard(true, false); go("overview");
+}
+
+function wizardLive() {
+  if (!W) return;
+  const s = steps()[W.i];
+  if (s.k === "welcome") welcomeChecks();
+  const g = s.k === "gesture" ? s.g : s.k === "cursor" ? (S.poses || []).find(p => p.id === W.cursorPose) : null;
+  if (!g) return;
+  regLive();
+  const d = $("#detect"); if (!d) return;
+  const seeing = LIVE.on && LIVE.hand && LIVE.gesture === g.id;
+  if (seeing && (LIVE.progress >= 1 || g.id === "pinch")) W.seen[g.id] = true;     // a pinch is a click: it doesn't need a long hold
+  d.className = "detect" + (W.seen[g.id] ? " done" : seeing ? " seen" : "");
+  d.textContent = W.seen[g.id] ? "✓ Got it — G.I.L. sees your " + g.name.toLowerCase()
+    : seeing ? "I can see it — keep holding…"
+    : LIVE.hand && LIVE.gesture_name ? `That looks like “${LIVE.gesture_name}” — try ${g.name.toLowerCase()}`
+    : LIVE.phase === "error" ? LIVE.message : "Try it: make this gesture in front of the camera.";
+}
+setInterval(() => { if (view === "setup") rpc("beat"); }, 8000);
+
+/* ───────────── check your hand — inside each setup step ─────────────
+   Paced by the person: nothing starts until they press "I'm ready". Ready → 3·2·1 →
+   3 seconds of recording → how the camera read the pose, in plain words. Setup runs
+   gestures in "learning" mode, so a fist here doesn't mute the PC. */
+const pct = x => Math.round(x * 100) + "%";
+const poseName = id => ((S.poses || []).find(p => p.id === id) || {}).name || (id === "unknown" ? "something else" : id);
+const MARK = { ok: "✓", warn: "!", bad: "✕" };
+const HINT = "Get your hand in front of the camera, then press the button (or Space). Take as long as you need.";
+const REG = { phase: "idle", pose: null, box: null, timer: null, bar: null, err: "", recId: "" };
+
+function regStop() { clearTimeout(REG.timer); clearInterval(REG.bar); REG.phase = "idle"; REG.err = ""; REG.box = null; REG.pose = null; }
+
+/* The panel under a pose: p = {id, name, …}. Builds once per step; redraws only itself. */
+function regPanel(p) {
+  regStop();
+  REG.box = el("div", { class: "reg" }); REG.pose = p;
+  drawReg();
+  return REG.box;
+}
+function cameraExtras() {                    // the countdown and "Recording" chip that sit on the camera
+  return [el("div", { class: "count", id: "count" }), el("div", { class: "rec", id: "recChip", text: "Recording" })];
+}
+function verdictBox(p, v) {
+  return el("div", { class: "verdict " + v.verdict },
+    el("b", {}, el("span", { class: "mk", text: MARK[v.verdict] }), v.title),
+    el("span", { class: "d", text: v.detail }),
+    v.rows.length ? el("div", { class: "split" },
+      ...v.rows.slice(0, 4).map(([k, c]) => el("i", { class: k === p.id ? "me" : "", text: `${poseName(k)} ${pct(c / v.hands)}` }))) : null);
+}
+function drawReg() {
+  const box = REG.box, p = REG.pose;
+  if (!box || !p || !W) return;
+  box.textContent = "";
+  const res = W.res[p.id];
+  if (REG.phase === "idle") {
+    if (res) box.append(verdictBox(p, res));
+    if (REG.err) box.append(el("div", { class: "msg bad", style: "margin-top:10px", text: REG.err }));
+    box.append(
+      el("button", { class: "btn bigbtn" + (res ? " ghost" : ""), id: "readyBtn", onclick: regStart }, res ? "Check again" : "I'm ready — check it"),
+      el("div", { class: "hint", id: "readyHint", text: HINT }));
+  } else if (REG.phase === "count") {
+    box.append(el("div", { class: "hint", style: "margin-top:16px", text: "Hold your hand steady in front of the camera…" }),
+      el("button", { class: "btn ghost bigbtn", onclick: regCancel }, "Not yet"));
+  } else {
+    box.append(el("div", { class: "hint", style: "margin-top:16px", text: "Keep holding it…" }), el("div", { class: "recbar" }, el("i")));
+  }
+  const chip = $("#recChip"); if (chip) chip.classList.toggle("on", REG.phase === "rec");
+  regLive();
+}
+function regLive() {
+  const btn = $("#readyBtn"); if (!btn) return;
+  const ok = !!(LIVE.on && LIVE.phase === "ready");
+  btn.toggleAttribute("disabled", !ok);
+  const h = $("#readyHint");
+  if (h) h.textContent = ok ? HINT : LIVE.phase === "error" ? LIVE.message : "Starting the camera…";
+}
+
+function showCount(text, isGo) {
+  const c = $("#count"); if (!c) return;
+  c.className = "count on" + (isGo ? " go" : ""); c.textContent = text;
+  c.style.animation = "none"; void c.offsetWidth; c.style.animation = "";     // replay the pop
+}
+function hideCount() { const c = $("#count"); if (c) { c.className = "count"; c.textContent = ""; } }
+
+function regStart() {
+  if (!W || REG.phase !== "idle" || !REG.box || !(LIVE.on && LIVE.phase === "ready")) return;
+  REG.err = ""; REG.phase = "count"; drawReg();
+  let n = 3;
+  const tick = () => {
+    if (REG.phase !== "count") return;
+    if (n > 0) { showCount(String(n--), false); REG.timer = setTimeout(tick, 1000); }
+    else { showCount("Go", true); REG.timer = setTimeout(regRec, 600); }
+  };
+  tick();
+}
+function regCancel() { clearTimeout(REG.timer); REG.phase = "idle"; hideCount(); drawReg(); }
+
+async function regRec() {
+  const p = REG.pose;
+  if (!W || REG.phase !== "count" || !p) return;
+  W.tries[p.id] = (W.tries[p.id] || 0) + 1;
+  const id = REG.recId = `${p.id}:${W.tries[p.id]}`;
+  const r = await rpc("record", id, 3);
+  if (!W || REG.pose !== p) return;                      // they moved to another step meanwhile
+  hideCount();
+  if (!r || !r.ok) { REG.phase = "idle"; REG.err = r ? r.error : "G.I.L. isn't answering."; drawReg(); return; }
+  REG.phase = "rec"; drawReg();
+  const t0 = performance.now();                           // the 3-second fill, driven by a timer
+  clearInterval(REG.bar);
+  REG.bar = setInterval(() => {
+    const b = $(".recbar i"); if (!b) return clearInterval(REG.bar);
+    b.style.width = Math.min(100, (performance.now() - t0) / 30) + "%";
+  }, 60);
+  REG.timer = setTimeout(regFinish, 3300);
+}
+async function regFinish() {
+  const p = REG.pose, id = REG.recId;
+  if (!W || REG.phase !== "rec" || !p) return;
+  clearInterval(REG.bar);
+  const r = await rpc("record_result", id);
+  if (!W || REG.pose !== p) return;
+  W.res[p.id] = judge(p, r); REG.phase = "idle"; drawReg();
+}
+
+/* What the camera made of the recorded frames, in plain words. */
+function judge(p, r) {
+  const n = (r && r.frames) || 0, hands = (r && r.hands) || 0, labels = (r && r.labels) || {};
+  const rows = Object.entries(labels).sort((a, b) => b[1] - a[1]);
+  const share = hands ? (labels[p.id] || 0) / hands : 0;
+  const base = { rows, hands, share, frames: n };
+  const name = p.name.toLowerCase();
+  if (!n) return { ...base, verdict: "bad", title: "I didn't get a picture", detail: "The camera didn't send any frames — is another app using it?" };
+  if (hands / n < 0.3) return { ...base, verdict: "bad", title: "I could barely see your hand",
+    detail: `A hand was found in only ${pct(hands / n)} of the picture. Move back a little, face a light, and keep your whole hand in view.` };
+  if (share >= 0.7) return { ...base, verdict: "ok", title: "G.I.L. reads this reliably", detail: `Recognised as ${name} ${pct(share)} of the time.` };
+  const other = rows.find(([k]) => k !== p.id);
+  if (share >= 0.35) return { ...base, verdict: "warn", title: "G.I.L. sometimes gets this wrong",
+    detail: `Seen as ${name} ${pct(share)} of the time${other ? `, otherwise as ${poseName(other[0]).toLowerCase()}` : ""}.` };
+  return { ...base, verdict: "bad", title: other ? `G.I.L. reads this as ${poseName(other[0]).toLowerCase()}` : "G.I.L. can't tell what this is",
+    detail: `It was seen as ${name} only ${pct(share)} of the time.` };
+}
+
+document.addEventListener("keydown", e => {
+  if (view !== "setup" || !W || e.code !== "Space" || e.repeat || REG.phase !== "idle" || !REG.box || !REG.box.isConnected) return;
+  const t = e.target;
+  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;        // typing a link, not pressing Ready
+  e.preventDefault();
+  if (t && t.tagName === "BUTTON") t.blur();
+  regStart();
+});
+
+/* ───────────── start ───────────── */
+(async function init() {
+  S = await rpc("state");
+  if (!S) { $("#body").textContent = "G.I.L. isn't answering — is it still running?"; return; }
+  const p = new URLSearchParams(location.search);
+  applyLive(S.live);
+  go(p.get("setup") ? "setup" : "overview");
+  connect();
+})();
+</script>
+</body>
+</html>

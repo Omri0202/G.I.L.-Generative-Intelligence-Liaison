@@ -2,14 +2,17 @@
 gestures.py -- Project G.I.L.
 Real-time hand gesture action bridge.
 
-Reads gesture_config.json for bindings (hot-reloads every 5 s).
-Writes result text to RESULT_FILE so camera_viewer.py can display it.
+What each gesture does is chosen in the gesture setup (gesture_hub.py) and
+stored by gesture_catalog.py; this watcher re-reads it every 5 s, so a change
+applies without a restart. Writes result text to RESULT_FILE so the camera
+window can show it.
 
-Supported action types in gesture_config.json:
-  builtin  -- one of: volume_up, volume_down, screenshot, mute_toggle,
-              next_track, prev_track, dnd_toggle, announce
-  open_app -- target = app name (opened via Windows shell)
-  open_url -- target = full URL (opened in default browser)
+Action types:
+  builtin  -- one of the quick actions in gesture_catalog.QUICK
+  open_app -- target = app name or app link (opened by G.I.L.'s app launcher)
+  open_url -- target = web link, opened in the browser profile the user is
+              signed in with (gesture_links.py)
+  none     -- the gesture does nothing
 
 Two-hand combos (always active, not configurable):
   fist + fist            -- lock screen
@@ -26,94 +29,65 @@ import ctypes
 from datetime import datetime
 from pathlib import Path
 
+import gesture_catalog
+import gesture_scan
+
 GESTURE_FILE        = Path(tempfile.gettempdir()) / "gil_gesture_state.json"
 RESULT_FILE         = Path(tempfile.gettempdir()) / "gil_gesture_result.json"
-_GESTURE_CONFIG_FILE = Path(__file__).parent / "data" / "gesture_config.json"
 
-# ── Default bindings (fallback if config missing) ─────────────────────────────
-_DEFAULT_CONFIG = {
-    "thumbs_up":   {"type": "builtin", "action": "volume_up",   "label": "Vol Up"},
-    "thumbs_down": {"type": "builtin", "action": "volume_down", "label": "Vol Down"},
-    "peace":       {"type": "builtin", "action": "screenshot",  "label": "Screenshot"},
-    "fist":        {"type": "builtin", "action": "mute_toggle", "label": "Mute"},
-    "open_hand":   {"type": "builtin", "action": "announce",    "label": "Announce"},
-    "rock_on":     {"type": "builtin", "action": "dnd_toggle",  "label": "DND Mode"},
-    "three_up":    {"type": "builtin", "action": "next_track",  "label": "Next Track"},
-    "call_me":     {"type": "builtin", "action": "prev_track",  "label": "Prev Track"},
-}
+# Kept for callers that still import it; the bindings now live in gesture_catalog.
+_DEFAULT_CONFIG = gesture_catalog.DEFAULT_BINDINGS
 
 _config      = dict(_DEFAULT_CONFIG)
+_prefs       = dict(gesture_catalog.DEFAULT_PREFS)
 _config_lock = threading.Lock()
-_config_mtime = 0.0
 
 
 def _load_config():
-    global _config, _config_mtime
+    """Pick up the user's current choices. Cheap: gesture_catalog caches by file time."""
+    global _config, _prefs
     try:
-        mtime = _GESTURE_CONFIG_FILE.stat().st_mtime
-        if mtime <= _config_mtime:
-            return
-        data = json.loads(_GESTURE_CONFIG_FILE.read_text(encoding="utf-8"))
-        merged = dict(_DEFAULT_CONFIG)
-        merged.update(data.get("gestures", {}))
+        state = gesture_catalog.load()
         with _config_lock:
-            _config      = merged
-            _config_mtime = mtime
-        print("[G.I.L. GESTURE] Config reloaded.")
+            _config = state["bindings"]
+            _prefs  = state["prefs"]
     except Exception:
         pass
 
 
 _load_config()
 
-# ── Hold frames required before gesture fires (at ~30 fps) ────────────────────
-_HOLD_FRAMES: dict = {
-    "index_point":  3,
-    "pinch":        2,
-    "peace":       15,
-    "thumbs_up":   15,
-    "thumbs_down": 15,
-    "fist":        15,
-    "open_hand":   18,
-    "three_up":    15,
-    "call_me":     15,
-    "rock_on":     20,
-}
-
-_COMBO_HOLD     = 10
-_HYSTERESIS     = 3
+# ── Scanning: how a shape becomes an action ──────────────────────────────────
+# See gesture_scan.py. A gesture must be held steady for its scan time (hold pace
+# from the user's setting) before it runs; one action at a time; no repeats until the
+# hand has really moved on.
 _X_LO, _X_HI   = 0.12, 0.88
 _Y_LO, _Y_HI   = 0.04, 0.82
+
+GOODBYE_SECONDS = 1.6   # how long the badge says "Gestures off" before gesture mode closes
+CURSOR_IDLE = 8.0      # seconds in cursor mode without pointing before it switches itself off
 
 def _remap(v, lo, hi):
     return max(0.0, min(1.0, (v - lo) / (hi - lo)))
 
-_COOLDOWN: dict = {
-    "index_point":  0.0,
-    "pinch":        0.75,
-    "peace":        3.0,
-    "thumbs_up":    1.2,
-    "thumbs_down":  1.2,
-    "fist":         2.0,
-    "open_hand":    3.0,
-    "three_up":     1.2,
-    "call_me":      1.2,
-    "rock_on":      4.0,
-}
-
-_COMBO_COOLDOWN = 1.5
-
 
 class GestureWatcher:
-    def __init__(self, speak_fn=None):
+    def __init__(self, speak_fn=None, extra_actions=None):
         self._speak    = speak_fn
+        #: name → callable, for quick actions only the host app can do (open the chat…)
+        self._extra    = dict(extra_actions or {})
         self._running  = False
         self._thread   = None
 
-        self._hold_gesture = None
-        self._hold_count   = 0
-        self._break_count  = 0
-        self._last_trigger = {}
+        # What the on-screen badge and the gesture hub show, live.
+        self.learning     = False     # setup: watch gestures, but don't act on them
+        self._hand        = False
+        self._gesture     = None
+        self._gesture2    = None
+        self._seen_wall   = 0.0       # when a new camera frame last arrived
+        self._last_fired  = {"gesture": None, "text": "", "ts": 0.0}
+
+        self._scan         = gesture_scan.Scan()
         self._last_ts      = 0.0
         self._last_config_reload = 0.0
 
@@ -135,9 +109,9 @@ class GestureWatcher:
         self._prev_raw_x = 0.5
         self._prev_raw_y = 0.5
 
-        self._combo_gesture   = None
-        self._combo_count     = 0
-        self._combo_cooldown  = {}
+        self._pointing        = False     # cursor mode: the hand is pointing, so the pointer follows it
+        self._last_pointing   = 0.0       # cursor mode: when it last was
+        self._cursor_active   = 0.0       # cursor mode: when the hand last pointed or pinched
 
         self._muted = False
 
@@ -157,13 +131,66 @@ class GestureWatcher:
         self._thread.start()
         print("[G.I.L. GESTURE] Watcher started.")
 
+    # ── What the screen shows ─────────────────────────────────────────────────
+
+    def _need(self, gesture) -> float:
+        """Seconds a gesture is scanned before it runs, after the user's pace setting."""
+        return gesture_scan.hold_seconds(gesture, gesture_catalog.hold_scale())
+
+    def _target(self, label):
+        """The gesture the scan is judging, as the user would name it; None if it isn't one that acts."""
+        if label in gesture_scan.HOLD_SECONDS:
+            return label
+        return None
+
+    def snapshot(self) -> dict:
+        """The watcher's live state, for the badge and the hub. Safe from any thread."""
+        now = time.time()
+        fresh = (now - self._seen_wall) < 1.5
+        hand = self._hand and fresh
+        sc = self._scan
+        label = sc.label if hand else None
+        target = self._target(label) if self._mode == "command" else None
+        progress, state = 0.0, "idle"
+        if hand or (fresh and sc.last_hand > now - 1.0):
+            if self._mode == "cursor":
+                state = "cursor"
+            elif sc.settling(now):
+                state = "settling"
+            elif target is None:
+                state = "unsure"
+            else:
+                progress = sc.progress(now, self._need(target))
+                if sc.fired == sc.label:
+                    state = "done"
+                elif sc.locked(now):
+                    state, progress = "paused", 0.0
+                else:
+                    state = "scanning"
+        return {
+            "running":  self._running,
+            "fresh":    fresh,
+            "hand":     hand,
+            "gesture":  self._gesture if hand else None,
+            "gesture2": self._gesture2 if hand else None,
+            "target":   target,
+            "state":    state,
+            "progress": progress,
+            "need":     self._need(target) if target else 0.0,
+            "moving":   bool(self._mode == "cursor" and self._pointing),
+            "mode":     self._mode,
+            "pinching": self._pinch_held or self._in_pinch,
+            "last":     dict(self._last_fired),
+        }
+
     def stop(self):
         self._running         = False
+        self._hand            = False
         self._mode            = "command"
         self._in_pinch        = False
         self._pinch_raw_count = 0
-        self._combo_gesture   = None
-        self._combo_count     = 0
+        self._pointing        = False
+        self._scan.reset()
         if self._pinch_held:
             try:
                 import pyautogui
@@ -174,6 +201,44 @@ class GestureWatcher:
         print("[G.I.L. GESTURE] Watcher stopped.")
 
     # ── Polling loop ──────────────────────────────────────────────────────────
+
+    def _binding(self, gesture) -> dict:
+        with _config_lock:
+            return dict(_config.get(gesture, _DEFAULT_CONFIG.get(gesture, {})))
+
+    def _enter_cursor(self, pyautogui, now, raw_x, raw_y):
+        self._mode            = "cursor"
+        self._pointing        = False
+        self._cursor_active   = now
+        self._last_pointing   = now
+        self._pinch_raw_count = 0
+        self._in_pinch        = False
+        self._cur_x, self._cur_y = _remap(raw_x, _X_LO, _X_HI), _remap(raw_y, _Y_LO, _Y_HI)
+        try:                                   # start from where the pointer is — no jump
+            px, py = pyautogui.position()
+            self._cur_x, self._cur_y = px / max(1, self._screen_w), py / max(1, self._screen_h)
+        except Exception:
+            pass
+        self._last_fired = {"gesture": "index_point", "text": "Cursor on", "ts": now}
+        self._say("Cursor on.")
+        self._write_result("Cursor on")
+        print("[G.I.L. GESTURE] Entered cursor mode.")
+
+    def _leave_cursor(self, pyautogui, why, now):
+        if self._pinch_held:
+            self._pinch_held = False
+            if pyautogui:
+                pyautogui.mouseUp()
+        self._pinch_breaks    = 0
+        self._drag_moved      = 0.0
+        self._in_pinch        = False
+        self._pinch_raw_count = 0
+        self._pointing        = False
+        self._mode            = "command"
+        self._scan.fire(now)               # whatever the hand is doing now has been seen — it can't run a command on the way out
+        self._say("Cursor off.")
+        self._write_result(why)
+        print("[G.I.L. GESTURE] Left cursor mode: " + why)
 
     def _loop(self):
         try:
@@ -196,170 +261,159 @@ class GestureWatcher:
             if state is None:
                 continue
 
-            ts           = state.get("ts", 0.0)
-            gesture      = state.get("gesture")
-            gesture2     = state.get("gesture2")
-            raw_x        = float(state.get("x", 0.5))
-            raw_y        = float(state.get("y", 0.5))
-            hand_visible = bool(state.get("hand", gesture is not None))
+            self._frame(state, time.time(), pyautogui)
 
-            if ts <= self._last_ts:
-                continue
-            self._last_ts = ts
+    def _frame(self, state, now, pyautogui):
+        """One camera frame: judge what the hand is doing and act on it."""
+        ts           = state.get("ts", 0.0)
+        gesture      = state.get("gesture")
+        gesture2     = state.get("gesture2")
+        raw_x        = float(state.get("x", 0.5))
+        raw_y        = float(state.get("y", 0.5))
+        hand_visible = bool(state.get("hand", gesture is not None))
 
-            # Hold counter with hysteresis
-            if gesture == self._hold_gesture:
-                self._break_count  = 0
-                self._hold_count  += 1
-            else:
-                self._break_count += 1
-                if self._break_count >= _HYSTERESIS:
-                    self._hold_gesture = gesture
-                    self._hold_count   = 0
-                    self._break_count  = 0
+        if ts <= self._last_ts:
+            return
+        self._last_ts   = ts
+        self._seen_wall = now
+        self._hand      = hand_visible and gesture is not None
+        self._gesture   = gesture
+        self._gesture2  = gesture2
 
-            # Two-hand combos
-            if gesture and gesture2 and not self._pinch_held:
-                combo = tuple(sorted([gesture, gesture2]))
-                if combo == self._combo_gesture:
-                    self._combo_count += 1
-                else:
-                    self._combo_gesture = combo
-                    self._combo_count   = 0
+        # What the hand is doing is judged over time, not frame by frame (gesture_scan.py).
+        # Two hands in command mode mean a two-hand gesture or nothing.
+        label = gesture
+        if self._mode == "command" and gesture2:
+            label = gesture_scan.combo_id(gesture, gesture2)
+        sc = self._scan
+        sc.feed(now, label, hand=hand_visible, pos=(raw_x, raw_y))
 
-                if self._combo_count >= _COMBO_HOLD:
-                    combo_key = combo[0] + "/" + combo[1]
-                    elapsed_c = time.time() - self._combo_cooldown.get(combo_key, 0.0)
-                    if elapsed_c >= _COMBO_COOLDOWN:
-                        self._combo_cooldown[combo_key] = time.time()
-                        self._combo_count = 0
-                        threading.Thread(
-                            target=self._execute_combo, args=(combo,),
-                            daemon=True, name="GIL-Combo",
-                        ).start()
-            else:
-                self._combo_gesture = None
-                self._combo_count   = 0
+        # Setup: the person is trying gestures out. Show what's seen, do nothing.
+        if self.learning:
+            return
 
-            # Cursor mode
-            if self._mode == "cursor":
-                mx = _remap(raw_x, _X_LO, _X_HI)
-                my = _remap(raw_y, _Y_LO, _Y_HI)
+        # ── Cursor mode: the pointer only follows a hand that is pointing ──
+        if self._mode == "cursor":
+            # needs the pointing shape right now, not just a moment ago: a hand that drops
+            # the shape stops steering at once instead of coasting on
+            pointing = (hand_visible and gesture == "index_point"
+                        and sc.label == "index_point" and not sc.settling(now))
+            if pointing:
+                self._last_pointing = now
+            # a pinch is a click only when it comes out of pointing (or is already underway):
+            # a hand closing into a fist passes through "pinch" on the way and must not click
+            pinch_now = gesture == "pinch" and (self._in_pinch or self._pinch_held
+                                                or now - self._last_pointing <= 0.7)
+            pinching = pinch_now or self._pinch_held or self._in_pinch
+            self._pointing = pointing
+            if pointing or pinching:
+                self._cursor_active = now
 
-                _vel = ((raw_x - self._prev_raw_x)**2 + (raw_y - self._prev_raw_y)**2) ** 0.5
-                self._prev_raw_x = raw_x
-                self._prev_raw_y = raw_y
+            mx = _remap(raw_x, _X_LO, _X_HI)
+            my = _remap(raw_y, _Y_LO, _Y_HI)
+            _vel = ((raw_x - self._prev_raw_x)**2 + (raw_y - self._prev_raw_y)**2) ** 0.5
+            self._prev_raw_x = raw_x
+            self._prev_raw_y = raw_y
 
-                if hand_visible:
-                    if self._pinch_held:
-                        dx = mx - self._drag_x0
-                        dy = my - self._drag_y0
-                        target_x = self._drag_cx0 + dx
-                        target_y = self._drag_cy0 + dy
-                        self._cur_x = 0.35 * target_x + 0.65 * self._cur_x
-                        self._cur_y = 0.35 * target_y + 0.65 * self._cur_y
-                        _dm = (dx**2 + dy**2) ** 0.5
-                        self._drag_moved = max(self._drag_moved, _dm)
-                    elif self._in_pinch or gesture == "pinch":
-                        pass
-                    else:
-                        _DEAD = 0.007
-                        if _vel > _DEAD:
-                            _ema = min(0.72, 0.18 + _vel * 10.0)
-                            self._cur_x = _ema * mx + (1 - _ema) * self._cur_x
-                            self._cur_y = _ema * my + (1 - _ema) * self._cur_y
-                    sx = max(0, min(self._screen_w - 1, int(self._cur_x * self._screen_w)))
-                    sy = max(0, min(self._screen_h - 1, int(self._cur_y * self._screen_h)))
+            if hand_visible:
+                moved = False
+                if self._pinch_held:
+                    dx = mx - self._drag_x0
+                    dy = my - self._drag_y0
+                    target_x = self._drag_cx0 + dx
+                    target_y = self._drag_cy0 + dy
+                    self._cur_x = 0.35 * target_x + 0.65 * self._cur_x
+                    self._cur_y = 0.35 * target_y + 0.65 * self._cur_y
+                    self._drag_moved = max(self._drag_moved, (dx**2 + dy**2) ** 0.5)
+                    moved = True
+                elif self._in_pinch or pinch_now:
+                    pass
+                elif pointing:
+                    _DEAD = 0.007
+                    if _vel > _DEAD:
+                        _ema = min(0.72, 0.18 + _vel * 10.0)
+                        self._cur_x = _ema * mx + (1 - _ema) * self._cur_x
+                        self._cur_y = _ema * my + (1 - _ema) * self._cur_y
+                    moved = True
+                # any other hand shape: the pointer stays put, so a hand that's just
+                # resting or waving can't push it around — and the real mouse stays usable
+                if moved and pyautogui:
+                    pyautogui.moveTo(max(0, min(self._screen_w - 1, int(self._cur_x * self._screen_w))),
+                                     max(0, min(self._screen_h - 1, int(self._cur_y * self._screen_h))))
+
+            if pinch_now:
+                self._pinch_raw_count += 1
+                self._pinch_breaks     = 0
+                if self._pinch_raw_count >= 4:               # ~0.15 s of a steady pinch (the camera runs ~25 fps)
+                    self._in_pinch = True
+                if self._pinch_raw_count >= 12 and not self._pinch_held:
+                    self._in_pinch     = False
+                    self._pinch_held   = True
+                    self._mousedown_at = now
+                    self._drag_moved   = 0.0
+                    self._drag_x0  = mx
+                    self._drag_y0  = my
+                    self._drag_cx0 = self._cur_x
+                    self._drag_cy0 = self._cur_y
                     if pyautogui:
-                        pyautogui.moveTo(sx, sy)
-
-                if gesture == "pinch":
-                    self._pinch_raw_count += 1
-                    self._pinch_breaks     = 0
-                    if self._pinch_raw_count >= 2:
-                        self._in_pinch = True
-                    if self._pinch_raw_count >= 6 and not self._pinch_held:
-                        self._in_pinch     = False
-                        self._pinch_held   = True
-                        self._mousedown_at = time.time()
-                        self._drag_moved   = 0.0
-                        self._drag_x0  = mx
-                        self._drag_y0  = my
-                        self._drag_cx0 = self._cur_x
-                        self._drag_cy0 = self._cur_y
-                        if pyautogui:
-                            pyautogui.mouseDown()
-                else:
-                    if self._in_pinch and not self._pinch_held:
-                        self._in_pinch        = False
-                        self._pinch_raw_count = 0
-                        if pyautogui:
-                            pyautogui.click(sx, sy)
-                    elif self._pinch_held:
-                        self._pinch_breaks += 1
-                        if self._pinch_breaks >= 4:
-                            self._pinch_held   = False
-                            self._pinch_breaks = 0
-                            self._drag_moved   = 0.0
-                            if pyautogui:
-                                pyautogui.mouseUp()
-                    else:
-                        self._pinch_raw_count = 0
-
-                if (gesture == "peace"
-                        and self._hold_count >= _HOLD_FRAMES["peace"]
-                        and not self._pinch_held
-                        and self._can_trigger("peace_rclick")):
-                    self._last_trigger["peace_rclick"] = time.time()
-                    if pyautogui and hand_visible:
-                        pyautogui.rightClick(sx, sy)
-                    print("[G.I.L. GESTURE] Right click")
-
-                if gesture == "fist" and self._hold_count >= _HOLD_FRAMES["fist"]:
-                    if self._pinch_held:
+                        pyautogui.mouseDown()
+            else:
+                if self._in_pinch and not self._pinch_held:
+                    self._in_pinch        = False
+                    self._pinch_raw_count = 0
+                    if pyautogui:
+                        pyautogui.click()
+                elif self._pinch_held:
+                    self._pinch_breaks += 1
+                    if self._pinch_breaks >= 4:
                         self._pinch_held   = False
                         self._pinch_breaks = 0
                         self._drag_moved   = 0.0
                         if pyautogui:
                             pyautogui.mouseUp()
-                    self._in_pinch        = False
+                else:
                     self._pinch_raw_count = 0
-                    self._mode = "command"
-                    self._last_trigger["fist_exit"] = time.time()
-                    self._say("Cursor off.")
-                    self._write_result("Cursor: OFF")
-                    print("[G.I.L. GESTURE] Exited cursor mode.")
-                continue
 
-            # Command mode
-            if gesture == "index_point":
-                if self._hold_count >= _HOLD_FRAMES["index_point"]:
-                    self._mode  = "cursor"
-                    self._cur_x           = _remap(raw_x, _X_LO, _X_HI)
-                    self._cur_y           = _remap(raw_y, _Y_LO, _Y_HI)
-                    self._pinch_raw_count = 0
-                    self._in_pinch        = False
-                    self._say("Cursor on.")
-                    self._write_result("Cursor: ON")
-                    print("[G.I.L. GESTURE] Entered cursor mode.")
-                continue
+            if (sc.label == "peace" and not self._pinch_held
+                    and sc.ready(now, self._need("peace_cursor"))):
+                sc.fire(now, pause=0.8)                 # once per peace, not once every few seconds
+                if pyautogui and hand_visible:
+                    pyautogui.rightClick()
+                self._write_result("Right click")
+                print("[G.I.L. GESTURE] Right click")
+            elif sc.label == "fist" and sc.ready(now, self._need("fist_cursor")):
+                self._leave_cursor(pyautogui, "Cursor off", now)
+            elif now - self._cursor_active > CURSOR_IDLE:
+                self._leave_cursor(pyautogui, "Cursor off — you stopped pointing", now)
+            return
 
-            if self._hold_count < _HOLD_FRAMES.get(gesture, 9999):
-                continue
-            if not self._can_trigger(gesture):
-                continue
+        # ── Command mode ──
+        target = self._target(label)
+        if target is None:                              # no gesture, or one with no job here (pinch)
+            return
 
-            self._last_trigger[gesture] = time.time()
-            threading.Thread(
-                target=self._execute, args=(gesture,), daemon=True,
-                name="GIL-Gesture-" + (gesture or "")
-            ).start()
+        if target == "index_point":                     # starting the cursor is deliberate too
+            if sc.ready(now, self._need("index_point")):
+                sc.fire(now, pause=0.0)
+                self._enter_cursor(pyautogui, now, raw_x, raw_y)
+            return
 
-    def _can_trigger(self, gesture):
-        if not gesture:
-            return False
-        elapsed = time.time() - self._last_trigger.get(gesture, 0.0)
-        return elapsed >= _COOLDOWN.get(gesture, 2.0)
+        combo = target in gesture_scan.COMBOS.values()
+        repeat = None
+        if not combo:
+            cfg = self._binding(target)
+            if cfg.get("type") == "none":               # set to do nothing: nothing to scan for
+                return
+            if cfg.get("type", "builtin") == "builtin":
+                repeat = gesture_scan.REPEATABLE.get(cfg.get("action"))
+        if not sc.ready(now, self._need(target), repeat):
+            return
+
+        sc.fire(now)                                    # one thing at a time
+        threading.Thread(
+            target=self._execute_combo if combo else self._execute, args=(target,),
+            daemon=True, name="GIL-Gesture-" + target
+        ).start()
 
     # ── Action dispatch ───────────────────────────────────────────────────────
 
@@ -373,12 +427,34 @@ class GestureWatcher:
         target      = cfg.get("target", "")
         label       = cfg.get("label", gesture)
 
+        if action_type == "none":
+            return
+        # say what's happening the moment it starts, so the badge never lags behind the action
+        said = f"Opening {label}" if action_type in ("open_url", "open_app") and label else (label or gesture)
+        self._last_fired = {"gesture": gesture, "text": said, "ts": time.time()}
         if action_type == "open_url" and target:
             self._open_url(target, label)
         elif action_type == "open_app" and target:
             self._open_app(target, label)
         else:
             self._execute_builtin(action)
+
+    def run_binding(self, gesture):
+        """Run a gesture's action now (the 'Test' button). Returns what happened."""
+        _load_config()
+        with _config_lock:
+            cfg = dict(_config.get(gesture, {}))
+            prefs = dict(_prefs)
+        kind = cfg.get("type", "builtin")
+        if kind == "none":
+            return True, "That gesture is set to do nothing."
+        if kind in ("open_url", "open_app"):
+            import gesture_links
+            return gesture_links.open_binding(cfg, prefs)
+        if cfg.get("action") == "gestures_off":          # testing it must not end the setup you're in
+            return True, "This turns gesture mode off — not run during a test."
+        self._execute_builtin(cfg.get("action", ""))
+        return True, "Done — " + str(cfg.get("label") or cfg.get("action"))
 
     def _execute_builtin(self, action):
         try:
@@ -412,26 +488,41 @@ class GestureWatcher:
             self._write_result("Mode: Active")
         elif action == "dnd_toggle":
             self._toggle_dnd()
+        elif action == "play_pause":
+            if pyautogui:
+                pyautogui.press("playpause")
+            self._write_result("Play / pause")
+        elif action == "show_desktop":
+            self._show_desktop()
+        elif action == "lock_screen":
+            self._lock_screen()
+        elif action == "gestures_off":
+            self._gestures_off()
+        elif action == "open_chat":
+            fn = self._extra.get("open_chat")
+            if fn:
+                try:
+                    fn()
+                    self._write_result("Chat opened")
+                except Exception as exc:
+                    print("[G.I.L. GESTURE] Open chat failed: " + str(exc))
 
     def _open_url(self, url, label=""):
-        import webbrowser
-        webbrowser.open(url)
-        msg = f"Opening {label or url[:30]}"
+        import gesture_links
+        with _config_lock:
+            prefs = dict(_prefs)
+        ok, why = gesture_links.open_url(url, prefs.get("browser", "default"),
+                                         prefs.get("profile", ""))
+        msg = f"Opening {label or url[:30]}" if ok else why
         self._say(msg)
         self._write_result(msg)
 
     def _open_app(self, app_name, label=""):
-        import subprocess as _sp
-        try:
-            _sp.Popen(
-                ["cmd", "/c", "start", "", app_name],
-                creationflags=_sp.CREATE_NO_WINDOW,
-            )
-            msg = f"Opening {label or app_name}"
-            self._say(msg)
-            self._write_result(msg)
-        except Exception as exc:
-            print(f"[G.I.L. GESTURE] Open app failed: {exc}")
+        import gesture_links
+        ok, why = gesture_links.open_app(app_name)
+        msg = f"Opening {label or app_name}" if ok else why
+        self._say(msg)
+        self._write_result(msg)
 
     def _screenshot(self, pyautogui):
         try:
@@ -509,15 +600,30 @@ class GestureWatcher:
 
     # ── Two-hand combos ───────────────────────────────────────────────────────
 
-    def _execute_combo(self, combo):
-        print("[G.I.L. GESTURE] Combo: " + str(combo))
-        key = combo[0] + "/" + combo[1]
-        if key == "fist/fist":
+    def _execute_combo(self, combo_id):
+        print("[G.I.L. GESTURE] Combo: " + str(combo_id))
+        fixed = {f["id"]: f for f in gesture_catalog.FIXED}.get(combo_id, {})
+        self._last_fired = {"gesture": combo_id, "text": str(fixed.get("does", combo_id)).rstrip("."), "ts": time.time()}
+        if combo_id == "fist_fist":
             self._lock_screen()
-        elif key == "thumbs_up/thumbs_up":
+        elif combo_id == "thumbs_thumbs":
             self._max_volume()
-        elif key == "open_hand/open_hand":
+        elif combo_id == "hands_hands":
             self._show_desktop()
+
+    def _gestures_off(self):
+        """Close down gesture mode itself. The badge says so for a moment first, so
+        the user sees it worked instead of the badge just vanishing."""
+        self._say("Turning gestures off.")
+        self._write_result("Gestures off")
+        fn = self._extra.get("gestures_off")
+        if fn is None:
+            return
+        time.sleep(GOODBYE_SECONDS)
+        try:
+            fn()
+        except Exception as exc:
+            print("[G.I.L. GESTURE] Turning gestures off failed: " + str(exc))
 
     def _lock_screen(self):
         try:
@@ -554,6 +660,7 @@ class GestureWatcher:
                 pass
 
     def _write_result(self, text):
+        self._last_fired = {**self._last_fired, "text": text, "ts": time.time()}
         try:
             tmp = RESULT_FILE.with_name("gil_gesture_result_tmp.json")
             tmp.write_text(

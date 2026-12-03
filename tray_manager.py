@@ -38,6 +38,17 @@ def start_tray(window) -> None:
         except Exception as exc:
             print(f"[G.I.L.] Vigil failed to open: {exc}")
 
+    def _gestures(icon, _):
+        def _open():
+            try:
+                import gesture_service
+                svc = gesture_service.get()
+                svc.attach(window=window)
+                svc.open_hub()
+            except Exception as exc:
+                print(f"[G.I.L.] Gestures failed to open: {exc}")
+        threading.Thread(target=_open, daemon=True, name="GIL-GestureHub").start()
+
     def _settings(icon, _):
         window.after(0, window.open_settings)
 
@@ -48,6 +59,7 @@ def start_tray(window) -> None:
     menu = pystray.Menu(
         pystray.MenuItem("Show G.I.L.", _show, default=True),
         pystray.MenuItem("Vigil",       _vigil),
+        pystray.MenuItem("Gestures",    _gestures),
         pystray.MenuItem("Settings",    _settings),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Exit",        _exit),

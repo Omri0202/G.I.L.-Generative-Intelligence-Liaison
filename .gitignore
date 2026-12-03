@@ -104,3 +104,8 @@ data/gil.log.*
 sysinfo.txt
 build_log.txt
 emoji_scan.txt
+
+# Gesture choices are personal (links, which browser profile is signed in)
+data/gesture_prefs.json
+data/gesture_prefs.json.part
+data/_gesture_profile/

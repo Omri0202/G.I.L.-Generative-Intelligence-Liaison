@@ -96,7 +96,8 @@ class ConversationEngine:
         self._pending_recap_g  = [{}]   # global recap (set by proactive callbacks)
         self._paused           = [False]
         self._camera_win       = [None]
-        self._gesture_watcher  = [None]
+        self._gesture_watcher  = [None]      # kept for old callers; gesture_service owns the watcher now
+        self._pending_gesture_ask = 0.0      # until when "turn on gesture detection?" awaits an answer
         self._last_addressed_at = [0.0]
 
         # Processing lock — one query in-flight at a time
@@ -238,26 +239,40 @@ class ConversationEngine:
         else:
             log.info("clap detector disabled")
 
+        # ── Gestures: do what the user chose — start them, or ask ─────────────
+        try:
+            svc = self._gesture_service()
+            threading.Timer(6.0, svc.on_startup).start()   # after the greeting
+        except Exception:
+            log.warning("gesture startup unavailable", exc_info=True)
+
         print("[G.I.L.] Listening. Say 'Hello G.I.L.' to begin.\n")
         listen_forever(self.on_utterance)
 
     # ── Gesture watcher helpers ───────────────────────────────────────────────
 
+    def _gesture_service(self):
+        """The one gesture switch (gesture_service.py), wired to this engine."""
+        import gesture_service
+        svc = gesture_service.get()
+        svc.attach(window=self.window, speak=getattr(self, "_speak", None), engine=self)
+        return svc
+
     def _start_gesture_watcher(self) -> None:
+        """The camera window opened. Gestures work while it's up — and, like any
+        time gestures are on, the on-screen badge says so."""
         try:
-            from gestures import GestureWatcher
-            if self._gesture_watcher[0] and self._gesture_watcher[0]._running:
-                return
-            gw = GestureWatcher(speak_fn=self._speak)
-            gw.start()
-            self._gesture_watcher[0] = gw
+            self._gesture_service().start(implicit=True)
         except Exception as exc:
-            log.warning("Gesture watcher failed to start: %s", exc)
+            log.warning("Gesture detection failed to start: %s", exc)
 
     def _stop_gesture_watcher(self) -> None:
-        if self._gesture_watcher[0]:
-            self._gesture_watcher[0].stop()
-            self._gesture_watcher[0] = None
+        """The camera window closed. Gestures the user turned on by name keep
+        running without it; ones that were only on for the window end here."""
+        try:
+            self._gesture_service().camera_window_closed()
+        except Exception as exc:
+            log.warning("Gesture detection failed to stop: %s", exc)
 
     # ── Wake prompt ───────────────────────────────────────────────────────────
 
@@ -901,11 +916,30 @@ class ConversationEngine:
                 log.info("pending prompt armed but heard unrelated speech "
                          "(%d words) — ignored: %r", len(words), text[:60])
                 return
+            if self._only_gesture_ask_pending():
+                # Waiting on nothing but "turn on gesture detection?": only a real
+                # answer to it counts. Anything else is room noise, not a command.
+                from fast_path_handler import gesture_answer
+                if gesture_answer(lower) is None:
+                    log.info("gesture question armed but heard something else — ignored: %r",
+                             text[:60])
+                    return
             log.info("answering pending prompt (no wake word needed): %r", text[:50])
             threading.Thread(target=self._process, args=(text, False),
                              daemon=True, name="GIL-Process").start()
         else:
             log.debug("no wake word, no pending prompt — ignored: %r", text[:50])
+
+    def _only_gesture_ask_pending(self) -> bool:
+        """The gesture question is open and nothing else is waiting on a reply."""
+        try:
+            return (getattr(self, "_pending_gesture_ask", 0.0) > time.time()
+                    and not getattr(self, "_auto_running", False)
+                    and not getattr(self, "_pending_fix", None)
+                    and not getattr(self, "_agent_gate", None)
+                    and not (self._pending_recap[0] or self._pending_recap_g[0]))
+        except Exception:
+            return False
 
     def _has_pending_prompt(self) -> bool:
         """True only when GIL is actively waiting on the user's direct reply,
@@ -918,6 +952,8 @@ class ConversationEngine:
                 return True
             if getattr(self, "_agent_gate", None):
                 return True
+            if getattr(self, "_pending_gesture_ask", 0.0) > time.time():
+                return True            # "turn on gesture detection?" is waiting for a yes/no
             if (self._pending_recap[0] or self._pending_recap_g[0]):
                 return True
         except Exception:
