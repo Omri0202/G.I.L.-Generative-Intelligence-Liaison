@@ -20,6 +20,8 @@ import gesture_catalog as cat
 import gesture_links as links
 import gesture_service as svc_mod
 
+_REAL_CANNOT_RUN = svc_mod._cannot_run          # most tests below replace it with a stub
+
 
 class _TempPrefs(unittest.TestCase):
     """Point the catalog at a throwaway folder so the real prefs are never touched."""
@@ -384,6 +386,27 @@ class TestService(_TempPrefs):
         self.assertFalse(w.running)
         self.assertIn("already off", self.svc.stop())
 
+    def test_the_downloaded_app_says_plainly_that_gestures_are_not_in_it(self):
+        with patch.object(svc_mod.sys, "frozen", True, create=True):
+            msg = _REAL_CANNOT_RUN()
+        self.assertIn("downloaded G.I.L. app", msg)
+        self.assertNotIn("packaged", msg)                     # a word the people using the download won't know
+        self.assertIn("Everything else works", msg)
+
+    def test_open_hub_explains_instead_of_opening_a_setup_that_cannot_work(self):
+        self.svc.window = MagicMock()
+        with patch.object(svc_mod, "_cannot_run", return_value="No camera tools here."),              patch("gesture_hub.open_window") as opened:
+            self.assertFalse(self.svc.open_hub(setup=True))
+            self.assertEqual(self.svc.unavailable(), "No camera tools here.")
+        opened.assert_not_called()
+        self.svc.window.add_chat_message.assert_called_once_with("No camera tools here.", "gil")
+        self.svc.window.after.assert_called_once_with(0, self.svc.window.show_window)   # brought forward, so it's seen
+
+    def test_open_hub_opens_when_gestures_can_run(self):
+        with patch("gesture_hub.open_window", return_value=True) as opened:
+            self.assertTrue(self.svc.open_hub(setup=True))
+        opened.assert_called_once_with(setup=True)
+
     def test_cannot_run_reports_why_and_stays_off(self):
         with patch.object(svc_mod, "_cannot_run", return_value="No camera tools here."):
             msg = self.svc.start()
@@ -581,6 +604,7 @@ class TestCommands(_TempPrefs):
         self.svc.is_on.return_value = False
         self.svc.start.return_value = "Gesture detection is on."
         self.svc.stop.return_value = "Gesture detection is off."
+        self.svc.unavailable.return_value = ""
         self.eng = MagicMock()
         self.eng._last_spoke_at = [0.0]
         self.eng._last_said = [""]
@@ -642,11 +666,47 @@ class TestCommands(_TempPrefs):
             self.assertTrue(self.cmd(phrase), phrase)
             self.svc.stop.assert_called_once()
 
+    def test_plain_on_forms_turn_gestures_on(self):
+        # "gesture on" (no s, no verb) went to the AI, which just claimed "Gesture detection activated."
+        for phrase in ("gesture on", "Gesture on.", "gestures on", "gesture mode on", "Gesture control on!",
+                       "turn gesture mode on", "turn gesture detection on please", "put gestures on",
+                       "activate gesture mode", "launch gestures", "gesture mode", "gestures",
+                       "please gesture detection", "gil gesture mode now", "hand gestures on"):
+            self.svc.reset_mock()
+            self.svc.is_on.return_value = False
+            self.assertTrue(self.cmd(phrase), phrase)
+            self.svc.start.assert_called_once()
+            self.svc.stop.assert_not_called()
+
+    def test_plain_off_forms_turn_gestures_off(self):
+        for phrase in ("gesture off", "gestures off.", "gesture mode off", "turn gesture mode off",
+                       "gesture control off please", "put gestures off", "switch off the gesture mode"):
+            self.svc.reset_mock()
+            self.assertTrue(self.cmd(phrase), phrase)
+            self.svc.stop.assert_called_once()
+            self.svc.start.assert_not_called()
+
+    def test_sentences_that_only_mention_gestures_are_not_commands(self):
+        for phrase in ("show me the gestures on the screen", "the gesture on the left is wrong",
+                       "the gesture off camera", "I like gestures", "gesture modes are cool",
+                       "don't turn on gestures", "do not activate gesture mode", "never start gestures",
+                       "please don't turn gestures off", "gesture on the table"):
+            self.assertFalse(self.cmd(phrase), phrase)
+        self.svc.start.assert_not_called()
+        self.svc.stop.assert_not_called()
+
     def test_setup_and_settings_open_the_hub(self):
         self.assertTrue(self.cmd("gesture setup"))
         self.svc.open_hub.assert_called_with(setup=True)
         self.assertTrue(self.cmd("open gesture settings"))
         self.svc.open_hub.assert_called_with(setup=False)
+
+    def test_setup_and_settings_explain_instead_of_opening_when_gestures_cannot_run(self):
+        self.svc.unavailable.return_value = "Hand gestures aren't included in the downloaded G.I.L. app yet."
+        for phrase in ("gesture setup", "open gesture settings", "set up my gestures"):
+            self.assertTrue(self.cmd(phrase), phrase)
+            self.assertIn("aren't included in the downloaded", self.said())
+        self.svc.open_hub.assert_not_called()
 
     def test_status_question(self):
         self.svc.is_on.return_value = True
@@ -1520,6 +1580,180 @@ class TestGesturesOffAction(_TempPrefs):
             self.assertTrue(svc.is_on())
             svc._extra_actions()["gestures_off"]()
             self.assertFalse(svc.is_on())
+
+
+# ── the camera not opening "sometimes" ────────────────────────────────────────
+
+_REAL_SUPERVISE = svc_mod.GestureService._supervise          # TestService swaps it out; keep the real one
+
+
+class _FakeProc:
+    def __init__(self, alive=True):
+        self.alive, self.terminated, self.pid = alive, False, 4242
+
+    def poll(self):
+        return None if self.alive else 1
+
+    def terminate(self):
+        self.terminated, self.alive = True, False
+
+
+class TestCameraSupervision(_TempPrefs):
+    """The once-a-second supervisor that keeps the camera process running."""
+
+    def setUp(self):
+        super().setUp()
+        self.launches = 0
+
+        def fake_launch(svc):
+            self.launches += 1
+            svc._popen, svc._launched_at = _FakeProc(), time.time()
+            svc._launches.append(svc._launched_at)
+
+        self._patches = [
+            patch.object(svc_mod, "_cannot_run", return_value=""),
+            patch.object(svc_mod, "viewer_alive", return_value=False),
+            patch.object(svc_mod, "read_status", return_value={}),
+            patch.object(svc_mod.GestureService, "_supervise", lambda self: None),
+            patch.object(svc_mod.GestureService, "_kill_headless", lambda self: setattr(self, "_popen", None)),
+            patch.object(svc_mod.GestureService, "_launch_viewer", fake_launch),
+            patch.object(svc_mod, "STATUS_FILE", self.tmp / "status.json"),
+            patch("gestures.GestureWatcher", _FakeWatcher),
+        ]
+        for p in self._patches:
+            p.start()
+        self.svc = svc_mod.GestureService()
+
+    def tearDown(self):
+        for p in self._patches:
+            p.stop()
+        super().tearDown()
+
+    def test_a_tick_that_was_running_while_gestures_went_off_starts_no_camera(self):
+        self.svc.start()
+        self.svc._lock.acquire()                              # stop() is in the middle of shutting down
+        t = threading.Thread(target=self.svc._tick)
+        t.start()
+        time.sleep(0.25)
+        self.assertEqual(self.launches, 0)                    # the tick waits its turn…
+        self.svc._on = False                                  # …and finds gestures off
+        self.svc._lock.release()
+        t.join(3)
+        self.assertEqual(self.launches, 0)                    # no camera process left running with gestures "off"
+
+    def test_nothing_is_launched_while_gestures_are_off(self):
+        self.svc._tick()
+        self.assertEqual(self.launches, 0)
+
+    def test_the_first_tick_after_turning_on_starts_the_camera(self):
+        self.svc.start()
+        self.svc._tick()
+        self.assertEqual(self.launches, 1)
+
+    def test_a_camera_that_quit_at_once_is_tried_again_within_seconds_not_half_a_minute(self):
+        self.svc.start()
+        self.svc._popen, self.svc._launched_at = _FakeProc(alive=False), time.time() - 0.5
+        self.svc._tick()
+        self.assertEqual(self.launches, 0)                    # give the camera a moment first
+        self.svc._launched_at = time.time() - (svc_mod.RETRY_DELAY + 0.5)
+        self.svc._tick()
+        self.assertEqual(self.launches, 1)                    # … and far sooner than START_GRACE
+
+    def test_turning_on_again_right_after_off_does_not_wait_for_the_old_launch(self):
+        self.svc.start()
+        self.svc._tick()
+        self.assertEqual(self.launches, 1)
+        self.svc.stop()
+        self.svc.start()
+        self.svc._tick()
+        self.assertEqual(self.launches, 2)                    # it used to sit idle until 25 s after the first one
+
+    def test_a_camera_process_still_starting_is_left_alone(self):
+        self.svc.start()
+        self.svc._popen, self.svc._launched_at = _FakeProc(), time.time() - 5
+        self.svc._tick()
+        self.assertEqual(self.launches, 0)
+
+    def test_a_camera_process_that_never_shows_a_picture_is_replaced(self):
+        self.svc.start()
+        stuck = _FakeProc()
+        self.svc._popen, self.svc._launched_at = stuck, time.time() - (svc_mod.START_GRACE + 5)
+        self.svc._tick()
+        self.assertTrue(stuck.terminated)                     # it would otherwise keep the camera for good
+        self.assertEqual(self.launches, 1)
+
+    def test_after_too_many_quick_failures_it_backs_off_to_once_a_minute(self):
+        self.svc.start()
+        now = time.time()
+        self.svc._launches[:] = [now - 5 - i for i in range(svc_mod.MAX_LAUNCHES)]
+        self.svc._popen, self.svc._launched_at = _FakeProc(alive=False), now - 10
+        self.svc._tick()
+        self.assertEqual(self.launches, 0)
+        self.assertIn("camera", self.svc._error.lower())
+        self.svc._launched_at = now - 61
+        self.svc._tick()
+        self.assertEqual(self.launches, 1)
+
+    def test_only_the_newest_supervisor_keeps_going(self):
+        self.svc._on, self.svc._thread = True, object()       # a newer supervisor has taken over
+        with patch.object(svc_mod.time, "sleep"), patch.object(self.svc, "_tick") as tick:
+            _REAL_SUPERVISE(self.svc)
+        tick.assert_not_called()
+
+    def test_the_current_supervisor_ticks_until_gestures_go_off(self):
+        sleeps = []
+
+        def fake_sleep(s):
+            sleeps.append(s)
+            if len(sleeps) >= 3:
+                self.svc._on = False
+
+        self.svc._on, self.svc._thread = True, threading.current_thread()
+        with patch.object(svc_mod.time, "sleep", fake_sleep), patch.object(self.svc, "_tick") as tick:
+            _REAL_SUPERVISE(self.svc)
+        self.assertEqual(tick.call_count, 2)
+
+
+def _load_open_camera(cv2, sleeps, statuses):
+    """camera_viewer.py opens the camera when imported, so lift out just _open_camera."""
+    import ast
+    src = (Path(__file__).resolve().parent.parent / "camera_viewer.py").read_text(encoding="utf-8")
+    node = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "_open_camera")
+    ns = {"cv2": cv2, "time": SimpleNamespace(sleep=sleeps.append), "_status": lambda *a: statuses.append(a)}
+    exec(ast.get_source_segment(src, node), ns)
+    return ns["_open_camera"]
+
+
+class _FakeCv2:
+    CAP_DSHOW = 700
+
+    def __init__(self, free_after):
+        self.calls, self.free_after = 0, free_after
+
+    def VideoCapture(self, *args):
+        self.calls += 1
+        free = self.calls > self.free_after
+        return SimpleNamespace(isOpened=lambda: free, release=lambda: None, args=args)
+
+
+class TestOpenCamera(unittest.TestCase):
+
+    def test_a_camera_that_is_busy_for_a_moment_is_opened_when_it_frees_up(self):
+        cv2, sleeps, statuses = _FakeCv2(free_after=6), [], []   # 3 rounds of two tries fail, the 4th works
+        cam = _load_open_camera(cv2, sleeps, statuses)()
+        self.assertIsNotNone(cam)
+        self.assertEqual(len(sleeps), 3)                         # it waited between rounds, not at the end
+        self.assertEqual(statuses[0][:2], ("starting", "Waiting for the camera…"))
+
+    def test_a_camera_that_never_frees_up_gives_up_after_a_few_seconds(self):
+        cv2, sleeps, statuses = _FakeCv2(free_after=10 ** 6), [], []
+        self.assertIsNone(_load_open_camera(cv2, sleeps, statuses)(tries=4, pause=0.5))
+        self.assertEqual(sleeps, [0.5] * 4)
+
+    def test_a_free_camera_opens_straight_away(self):
+        cv2, sleeps, statuses = _FakeCv2(free_after=0), [], []
+        self.assertIsNotNone(_load_open_camera(cv2, sleeps, statuses)())
+        self.assertEqual((sleeps, statuses), ([], []))
 
 
 # ── apps from the Microsoft Store (Spotify didn't open) ───────────────────────

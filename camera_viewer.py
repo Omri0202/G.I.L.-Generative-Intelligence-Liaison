@@ -101,10 +101,23 @@ _status("starting")
 
 # ---- Camera init (FIRST -- so GIL's watcher sees frames immediately) --------
 
-cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-if not cap.isOpened():
-    cap = cv2.VideoCapture(0)
-if not cap.isOpened():
+def _open_camera(tries=8, pause=0.5):
+    """Open the webcam. Right after another run (or app) lets go of it Windows can
+    take a moment to hand it over, so a few quick retries beat failing at once."""
+    for attempt in range(tries):
+        for args in ((0, cv2.CAP_DSHOW), (0,)):
+            cam = cv2.VideoCapture(*args)
+            if cam.isOpened():
+                return cam
+            cam.release()
+        if attempt == 0:
+            _status("starting", "Waiting for the camera…")
+        time.sleep(pause)
+    return None
+
+
+cap = _open_camera()
+if cap is None:
     print("[G.I.L. VISION] No camera found.")
     _status("error", "No camera found, or another app is using it.")
     sys.exit(1)
@@ -783,6 +796,8 @@ _COMBO_LINES = {
     "open_hand/open_hand": "Two open hands  →  Show desktop",
 }
 
+_last_good_read = time.time()
+
 while True:
     if KILL_FILE.exists():
         try:
@@ -793,8 +808,13 @@ while True:
 
     ret, raw_frame = cap.read()
     if not ret:
+        if time.time() - _last_good_read > 6.0:        # opened, but no pictures: let G.I.L. start us afresh
+            print("[G.I.L. VISION] The camera stopped sending pictures.")
+            _status("error", "The camera stopped sending pictures.")
+            break
         time.sleep(0.05)
         continue
+    _last_good_read = time.time()
 
     now = time.time()
 

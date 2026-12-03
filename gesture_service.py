@@ -49,7 +49,8 @@ REC_OUT      = _TMP / "gil_gesture_record.jsonl"    # …and the camera process 
 ASK_SECONDS     = 90     # how long the startup question waits for an answer
 LEARN_TTL       = 30      # setup must keep saying "still here" or learning ends
 START_GRACE     = 25      # a fresh camera process gets this long to show a frame
-MAX_LAUNCHES    = 4       # per RESTART_WINDOW, then the camera is called unavailable
+RETRY_DELAY     = 2.0     # a camera process that quit at once (camera busy?) is retried after this
+MAX_LAUNCHES    = 6       # per RESTART_WINDOW, then the camera is called unavailable
 RESTART_WINDOW  = 120
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -144,8 +145,8 @@ def _find_python() -> str:
 def _cannot_run() -> str:
     """'' when gestures can run here; otherwise what to tell the user."""
     if getattr(sys, "frozen", False):
-        return ("Gesture detection isn't part of the packaged app yet — "
-                "it runs from the full G.I.L. install.")
+        return ("Hand gestures aren't included in the downloaded G.I.L. app yet — they only "
+                "run from the full source install. Everything else works as normal.")
     missing = [m for m in ("cv2", "mediapipe") if importlib.util.find_spec(m) is None]
     if missing:
         return ("Gesture detection needs " + " and ".join(missing) +
@@ -234,6 +235,7 @@ class GestureService:
             self._implicit = implicit
             self._error = ""
             self._launches.clear()
+            self._launched_at = 0.0          # a launch from before the last "off" must not delay this one
             if not viewer_alive():
                 try:
                     STATUS_FILE.unlink(missing_ok=True)
@@ -315,8 +317,13 @@ class GestureService:
     def _supervise(self) -> None:
         """While gestures are on: keep the camera process alive, end setup mode
         that was abandoned, and retire the startup question."""
-        while self._on:
+        me = threading.current_thread()
+        # `self._thread is me`: turning gestures off and straight back on starts a new
+        # supervisor — the old one must end, or two of them would launch cameras.
+        while self._on and self._thread is me:
             time.sleep(1.0)
+            if not (self._on and self._thread is me):
+                break
             try:
                 self._tick()
             except Exception:
@@ -338,16 +345,31 @@ class GestureService:
             status = read_status()
             self._error = status.get("msg", "") if status.get("phase") == "error" else ""
             return
-        if now < self._hold_off_until or now - self._launched_at < START_GRACE:
-            return
-        status = read_status()
-        recent = [t for t in self._launches if now - t < RESTART_WINDOW]
-        if len(recent) >= MAX_LAUNCHES:
-            self._error = (status.get("msg") if status.get("phase") == "error" and status.get("msg")
-                           else "The camera keeps stopping — is another app using it?")
-            if now - self._launched_at < 60:
-                return                               # try again once a minute
-        self._launch_viewer()
+        # Everything from here decides whether to start a camera process, so it runs under the
+        # lock stop() holds: a tick that began before "off" must not start one after it.
+        with self._lock:
+            if not self._on or now < self._hold_off_until:
+                return
+            p = self._popen
+            if p is not None and p.poll() is None:
+                if now - self._launched_at < START_GRACE:
+                    return                           # still starting up
+                log.warning("camera process sent no pictures for %ds — restarting it", START_GRACE)
+                try:
+                    p.terminate()                    # alive but stuck: don't leave it holding the camera
+                except OSError:
+                    pass
+                self._popen = None
+            elif p is not None and now - self._launched_at < RETRY_DELAY:
+                return                               # it quit at once — give the camera a moment
+            status = read_status()
+            recent = [t for t in self._launches if now - t < RESTART_WINDOW]
+            if len(recent) >= MAX_LAUNCHES:
+                self._error = (status.get("msg") if status.get("phase") == "error" and status.get("msg")
+                               else "The camera keeps stopping — is another app using it?")
+                if now - self._launched_at < 60:
+                    return                           # try again once a minute
+            self._launch_viewer()
 
     # ── what the screen shows ─────────────────────────────────────────────────
 
@@ -477,7 +499,21 @@ class GestureService:
             except OSError:
                 pass
 
+    def unavailable(self) -> str:
+        """'' when gestures can run on this install; otherwise why not, in words for the user."""
+        return _cannot_run()
+
     def open_hub(self, setup: bool = False) -> bool:
+        problem = _cannot_run()
+        if problem:                      # no camera tools here: say so, don't open a setup that can't work
+            self._chat(problem)
+            win = self.window
+            if win is not None and hasattr(win, "show_window"):
+                try:
+                    win.after(0, win.show_window)      # the message is in the chat — make sure it's seen
+                except Exception:
+                    pass
+            return False
         import gesture_hub
         return gesture_hub.open_window(setup=setup)
 

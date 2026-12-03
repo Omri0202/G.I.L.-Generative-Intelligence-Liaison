@@ -1041,12 +1041,22 @@ def _fix_confirm(text: str, lower: str, eng) -> bool:
 # ── Gestures: on / off / setup, and the startup question ─────────────────────
 
 _GESTURE_WORDS = ("gesture", "מחוות", "תנועות יד", "ג'סטות", "גסטות", "ג׳סטות")
-_GESTURE_ON    = ("turn on", "switch on", "start", "enable", "activate", "begin",
-                  "gestures on", "detection on", "control on", "watch my hands",
+_GESTURE_ON    = ("turn on", "switch on", "start", "enable", "activate", "begin", "launch",
+                  "fire up", "use gesture", "use my hands", "watch my hands",
                   "תדליק", "הדלק", "הפעל", "תפעיל", "תתחיל", "התחל")
 _GESTURE_OFF   = ("turn off", "switch off", "stop", "disable", "deactivate", "shut off",
-                  "gestures off", "detection off", "control off",
                   "תכבה", "כבה", "תפסיק", "הפסק", "בטל", "תבטל", "סגור")
+
+# "gesture on", "gestures mode off", "turn gesture detection on", "put on gestures" — the
+# plain "on"/"off" forms, which don't contain a verb. "on"/"off" must END the request (or be
+# followed by a courtesy word): "show the gestures on the screen" is not a command.
+_G_NAME  = r"(?:hand\s+)?gestures?(?:\s+(?:mode|detection|control|recognition|tracking))?"
+_G_TAIL  = r"(?=\s*$|\s+(?:please|now|again|for me|thanks|thank you|pls)\b)"
+_G_ON_RE   = _re.compile(rf"\b{_G_NAME}\s+on\b{_G_TAIL}|\bon\s+(?:the\s+|my\s+)?{_G_NAME}\b")
+_G_OFF_RE  = _re.compile(rf"\b{_G_NAME}\s+off\b{_G_TAIL}|\boff\s+(?:the\s+|my\s+)?{_G_NAME}\b")
+# just "gesture mode" / "gestures" / "please gesture detection" — said to G.I.L., it means "on"
+_G_BARE_RE = _re.compile(rf"^(?:(?:please|can you|could you|hey|gil)\s+)*{_G_NAME}(?:\s+(?:please|now))?$")
+_G_NOT_RE  = _re.compile(r"\b(?:don'?t|do not|dont|never|not|without)\b")
 _GESTURE_SETUP = ("setup", "set up", "set-up", "wizard", "customize", "customise",
                   "configure", "change what", "what each", "personalize", "personalise",
                   "הגדר", "תגדיר", "התאם")
@@ -1160,6 +1170,11 @@ def _gestures_cmd(text: str, lower: str, eng) -> bool:
             _gesture_say(eng, "No, gestures are off. Say “turn on gestures” to start them.")
         return True
 
+    wants_hub = any(p in t for p in _GESTURE_SETUP) or any(p in t for p in _GESTURE_SETTINGS)
+    if wants_hub and svc.unavailable():      # e.g. the downloaded app has no camera tools
+        _gesture_say(eng, svc.unavailable())
+        return True
+
     if any(p in t for p in _GESTURE_SETUP):
         log.info("fast-path: gesture setup")
         _gesture_say(eng, "Opening the gesture setup — I'll walk you through it.")
@@ -1174,8 +1189,12 @@ def _gestures_cmd(text: str, lower: str, eng) -> bool:
                          name="GIL-GestureHub").start()
         return True
 
-    wants_off = any(p in t for p in _GESTURE_OFF)
-    wants_on  = any(p in t for p in _GESTURE_ON)
+    wants_off = any(p in t for p in _GESTURE_OFF) or bool(_G_OFF_RE.search(t))
+    wants_on  = any(p in t for p in _GESTURE_ON) or bool(_G_ON_RE.search(t))
+    if not wants_on and not wants_off and _G_BARE_RE.match(t):
+        wants_on = True                 # "gesture mode" — said to G.I.L., that can only mean "start it"
+    if (wants_on or wants_off) and _G_NOT_RE.search(t):
+        return False                    # "don't turn on gestures" — never act on the opposite of what was said
     if wants_on and wants_off:          # "stop and start" — unclear, leave it to the brain
         return False
 

@@ -570,6 +570,22 @@ class SettingsWindow(ctk.CTkToplevel):
                      font=ctk.CTkFont("Segoe UI", 12), text_color="#9BA0B4",
                      justify="left").pack(anchor="w", padx=4, pady=(0, 16))
 
+        try:                                   # this install may not be able to run gestures at all
+            problem = self._gesture_svc().unavailable()
+        except Exception:
+            problem = ""
+        if problem:
+            note = ctk.CTkFrame(s, fg_color="#1C1E26", corner_radius=14,
+                                border_width=1, border_color="#282B36")
+            note.pack(fill="x", padx=2, pady=(0, 12))
+            ctk.CTkLabel(note, text="Not available in this version", anchor="w",
+                         font=ctk.CTkFont("Segoe UI", 13, "bold"),
+                         text_color="#E9EAF2").pack(anchor="w", padx=16, pady=(14, 2))
+            ctk.CTkLabel(note, text=problem, wraplength=430, justify="left", anchor="w",
+                         font=ctk.CTkFont("Segoe UI", 12),
+                         text_color="#9BA0B4").pack(anchor="w", padx=16, pady=(0, 14))
+            return
+
         card = ctk.CTkFrame(s, fg_color="#1C1E26", corner_radius=14,
                             border_width=1, border_color="#282B36")
         card.pack(fill="x", padx=2, pady=(0, 12))
