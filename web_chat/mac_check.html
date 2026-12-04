@@ -140,7 +140,7 @@ function card(r) {
 
 async function refresh(force) {
   const s = await rpc("mac_state");
-  if (!s) { $("#summary b").textContent = "G.I.L. isn't answering"; $("#summary span").textContent = "Is G.I.L. still running? Look for ✋ in the menu bar."; return; }
+  if (!s) { $("#summary b").textContent = "G.I.L. isn't answering"; $("#summary span").textContent = "Is G.I.L. still running? Look for ◈ in the menu bar."; return; }
   const key = JSON.stringify(s.results) + JSON.stringify(replies);
   if (!force && key === last) return;
   last = key;

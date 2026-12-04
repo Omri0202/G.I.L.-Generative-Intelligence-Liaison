@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up G.I.L.</title>
+<link rel="icon" type="image/png" sizes="256x256" href="/gil_icon.png">
+<meta name="theme-color" content="#15161B">
+<style>
+:root {
+  --page:#15161B; --surf:#1C1E26; --input:#20222C; --border:#282B36; --hover:#262935; --sep:#22242E;
+  --txt:#E9EAF2; --muted:#787D91; --dim:#9BA0B4;
+  --accent:#58C4DD; --purple:#A78BFA; --ok:#4ADE80; --fail:#F87171; --warn:#FBBF24; --btn-txt:#0A1014;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:-apple-system,"SF Pro Text","Helvetica Neue",system-ui,sans-serif; font-size:15px; line-height:1.55;
+  color:var(--txt); background:var(--page); min-height:100vh; }
+button, input, select, textarea { font-family:inherit; font-size:inherit; color:inherit; }
+button { cursor:pointer; border:none; background:none; }
+#app { display:flex; min-height:100vh; }
+#rail { width:272px; flex:none; background:var(--surf); border-right:1px solid var(--border); padding:24px 14px; position:sticky;
+  top:0; height:100vh; overflow-y:auto; }
+.brand { display:flex; align-items:center; gap:12px; margin:0 8px 22px; }
+.gem { width:38px; height:38px; border-radius:11px; display:flex; align-items:center; justify-content:center; color:var(--accent);
+  font-size:18px; border:1px solid var(--accent); background:linear-gradient(135deg, rgba(88,196,221,.14), rgba(167,139,250,.14)); }
+.brand b { font-size:17px; display:block; line-height:1.2; }
+.brand span { color:var(--muted); font-size:12.5px; }
+.stp { display:flex; align-items:center; gap:11px; padding:9px 10px; border-radius:11px; width:100%; text-align:left; margin-bottom:2px; }
+.stp:hover { background:var(--hover); }
+.stp.cur { background:var(--input); outline:1px solid var(--border); }
+.stp .n { width:24px; height:24px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center; font-size:12px;
+  font-weight:700; border:1.5px solid var(--border); color:var(--muted); }
+.stp.done .n { background:var(--ok); border-color:var(--ok); color:var(--btn-txt); }
+.stp.fail .n { background:var(--fail); border-color:var(--fail); color:var(--btn-txt); }
+.stp.skipped .n { border-style:dashed; }
+.stp .l { font-size:14px; font-weight:600; line-height:1.25; }
+.stp .s { font-size:12px; color:var(--muted); line-height:1.25; }
+#main { flex:1; min-width:0; padding:34px 40px 90px; }
+#panel { max-width:720px; margin:0 auto; }
+.kicker { color:var(--muted); font-size:12px; letter-spacing:.12em; text-transform:uppercase; }
+h1 { font-size:26px; margin:6px 0 4px; letter-spacing:.005em; }
+.sub { color:var(--dim); margin-bottom:18px; }
+.tag { display:inline-block; font-size:11.5px; font-weight:650; padding:2px 9px; border-radius:20px; margin-left:8px; vertical-align:middle; }
+.tag.req { background:rgba(248,113,113,.14); color:var(--fail); } .tag.opt { background:var(--input); color:var(--dim); }
+.detail { background:var(--surf); border:1px solid var(--border); border-radius:14px; padding:16px 18px; white-space:pre-line; margin-bottom:16px; }
+.note { color:var(--muted); font-size:13px; margin:12px 2px 0; }
+.items { margin:0 0 16px; }
+.it { display:flex; gap:12px; align-items:flex-start; padding:10px 14px; background:var(--surf); border:1px solid var(--border);
+  border-radius:12px; margin-bottom:8px; }
+.it .ic { width:22px; height:22px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center; font-size:12px;
+  font-weight:700; color:var(--btn-txt); margin-top:1px; background:var(--border); }
+.it.done .ic { background:var(--ok); } .it.todo .ic { background:var(--warn); } .it.fail .ic { background:var(--fail); }
+.it .b { flex:1; min-width:0; } .it .t { font-weight:650; font-size:14.5px; } .it .d { color:var(--dim); font-size:13px; }
+.it .acts { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+.field { margin-bottom:14px; }
+.field label { display:block; font-weight:650; font-size:14px; margin-bottom:5px; }
+.field input, .field select, .field textarea { width:100%; padding:11px 13px; background:var(--input); border:1px solid var(--border);
+  border-radius:11px; outline:none; }
+.field input:focus, .field select:focus, .field textarea:focus { border-color:var(--accent); }
+.field textarea { min-height:110px; font:12.5px/1.45 ui-monospace,Menlo,monospace; }
+.field .h { color:var(--muted); font-size:12.5px; margin-top:4px; }
+.btn { background:var(--accent); color:var(--btn-txt); font-weight:650; padding:10px 18px; border-radius:11px; font-size:14px; }
+.btn:hover { filter:brightness(1.1); } .btn.ghost { background:var(--input); color:var(--txt); border:1px solid var(--border); }
+.btn.ghost:hover { background:var(--hover); } .btn.small { padding:6px 12px; font-size:13px; border-radius:9px; }
+.btn[disabled] { opacity:.5; cursor:default; filter:none; }
+.row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:6px 0 14px; }
+.msg { margin:4px 0 14px; padding:11px 14px; border-radius:11px; font-size:14px; background:var(--input); border:1px solid var(--border); }
+.msg.ok { border-color:var(--ok); } .msg.bad { border-color:var(--fail); }
+.job { margin:8px 0 14px; padding:11px 14px; border-radius:11px; background:var(--input); border:1px solid var(--accent); font-size:14px; }
+.bar { height:6px; border-radius:4px; background:var(--border); margin-top:8px; overflow:hidden; }
+.bar i { display:block; height:100%; background:var(--accent); transition:width .3s; }
+.nav { display:flex; justify-content:space-between; gap:10px; margin-top:30px; padding-top:18px; border-top:1px solid var(--sep); }
+a { color:var(--accent); }
+.keyrow { display:flex; gap:8px; align-items:center; margin-top:8px; }
+.keyrow input { flex:1; padding:8px 11px; background:var(--input); border:1px solid var(--border); border-radius:9px; outline:none; }
+#toast { position:fixed; left:50%; bottom:26px; transform:translateX(-50%); background:var(--ok); color:var(--btn-txt);
+  padding:10px 18px; border-radius:12px; font-weight:650; opacity:0; transition:.25s; pointer-events:none; }
+#toast.on { opacity:1; }
+@media (max-width:760px) { #app { flex-direction:column; } #rail { width:100%; height:auto; position:static; } #main { padding:22px 18px 70px; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <nav id="rail"><div class="brand"><div class="gem">◈</div><div><b>Set up G.I.L.</b><span id="who">for Mac</span></div></div><div id="steps"></div></nav>
+  <main id="main"><div id="panel"><p class="sub">Loading…</p></div></main>
+</div>
+<div id="toast"></div>
+<script>
+const $ = s => document.querySelector(s);
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) n.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c));
+  return n;
+}
+async function rpc(method, ...args) {
+  try {
+    const r = await fetch("/api", { method: "POST", headers: { "Content-Type": "application/json", "X-GIL": "1" },
+      body: JSON.stringify({ method, args }) });
+    return (await r.json()).result;
+  } catch (e) { return null; }
+}
+let toastT;
+function toast(t) { const n = $("#toast"); n.textContent = t; n.className = "on"; clearTimeout(toastT); toastT = setTimeout(() => n.className = "", 2600); }
+
+let S = null;                 // the last state from G.I.L.
+let shown = null;             // the step on screen
+const draft = {};             // what the person typed, kept across redraws: "step.field" → value
+const replies = {};           // what the last button said, per step
+let busy = false, lastKey = "";
+
+const MARK = { done: "✓", todo: "!", fail: "✕", info: "i", skipped: "–" };
+
+function drawRail() {
+  const rail = $("#steps"); rail.textContent = "";
+  S.steps.forEach((s, i) => {
+    const b = el("button", { class: "stp " + s.status + (s.id === shown ? " cur" : ""), onclick: () => go(s.id) },
+      el("div", { class: "n", text: s.status === "done" ? "✓" : s.status === "fail" ? "✕" : String(i + 1) }),
+      el("div", {}, el("div", { class: "l", text: s.title }), el("div", { class: "s", text: s.blurb })));
+    rail.append(b);
+  });
+  $("#who").textContent = S.user ? "for " + S.user : "for Mac";
+}
+
+function fieldNode(step, f) {
+  const key = step.id + "." + f.name;
+  let input;
+  if (f.type === "select") {
+    input = el("select", {});
+    for (const o of f.options || []) input.append(el("option", { value: o.value, text: o.label }));
+  } else if (f.type === "textarea") input = el("textarea", { spellcheck: "false", placeholder: f.placeholder || "" });
+  else input = el("input", { type: f.type === "password" ? "password" : "text", placeholder: f.placeholder || "",
+      autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
+  input.value = key in draft ? draft[key] : (f.value || "");
+  input.addEventListener("input", () => { draft[key] = input.value; });
+  input.dataset.key = key;
+  return el("div", { class: "field" }, el("label", { text: f.label }), input, f.hint ? el("div", { class: "h", text: f.hint }) : null);
+}
+
+function payloadFor(step) {
+  const p = {};
+  for (const f of step.fields || []) { const k = step.id + "." + f.name; p[f.name] = k in draft ? draft[k] : (f.value || ""); }
+  return p;
+}
+
+async function press(step, a, btn, payload) {
+  if (a.confirm && !window.confirm(a.confirm)) return;
+  if (btn) btn.disabled = true;
+  busy = true;
+  const r = await rpc("setup_do", a.id, payload !== undefined ? payload : (a.fields ? payloadFor(step) : {}));
+  busy = false;
+  if (btn) btn.disabled = false;
+  const res = r || { ok: false, message: "G.I.L. didn't answer. Is it still running? Look for ◈ in the menu bar." };
+  replies[step.id] = res;
+  if (res.report) { try { await navigator.clipboard.writeText(res.report); toast("Report copied — paste it into a message"); } catch (e) { toast("Couldn't copy"); } }
+  if (a.id.endsWith("password") || a.id === "account.create") for (const k of Object.keys(draft)) if (/password|confirm/.test(k)) delete draft[k];
+  if (a.id === "brain.save" && res.ok) delete draft["brain.key"];
+  if (res.ok && res.goto) { await go(res.goto, true); return; }
+  if (a.id === "finish.complete" && res.ok) { done(); return; }
+  await refresh(true);
+}
+
+function itemNode(step, it) {
+  const acts = el("div", { class: "acts" });
+  for (const b of it.buttons || []) acts.append(el("button", { class: "btn small ghost", text: b.label, onclick: ev => press(step, { id: b.id }, ev.target, {}) }));
+  return el("div", { class: "it " + it.status }, el("div", { class: "ic", text: MARK[it.status] || "i" }),
+    el("div", { class: "b" }, el("div", { class: "t", text: it.label }), el("div", { class: "d", text: it.detail || "" }),
+      acts.children.length ? acts : null));
+}
+
+function keyNode(step, k) {
+  const inp = el("input", { type: "password", placeholder: k.set ? "Replace the saved key…" : "Paste the key", autocomplete: "off", spellcheck: "false" });
+  const row = el("div", { class: "keyrow" }, inp,
+    el("button", { class: "btn small", text: "Save", onclick: ev => press(step, { id: "extras.save" }, ev.target, { name: k.name, value: inp.value }) }),
+    k.set ? el("button", { class: "btn small ghost", text: "Remove", onclick: ev => press(step, { id: "extras.remove", confirm: "Remove this key?" }, ev.target, { name: k.name }) }) : null);
+  return el("div", { class: "it " + (k.set ? "done" : "") }, el("div", { class: "ic", text: k.set ? "✓" : "+" }),
+    el("div", { class: "b" }, el("div", { class: "t", text: k.label + (k.set ? "  ·  " + k.masked : "") }),
+      el("div", { class: "d" }, k.what + " — ", el("a", { href: k.url, target: "_blank", rel: "noopener", text: "get one" })), row));
+}
+
+function jobNode(step) {
+  const out = [];
+  for (const name of step.jobs || []) {
+    const j = (S.jobs || {})[name];
+    if (!j) continue;
+    if (j.running) out.push(el("div", { class: "job" }, j.message || "Working…",
+      j.progress != null ? el("div", { class: "bar" }, el("i", { style: "width:" + Math.round(j.progress * 100) + "%" })) : null));
+    else if (j.message) out.push(el("div", { class: "msg " + (j.ok ? "ok" : "bad"), text: j.message }));
+  }
+  return out;
+}
+
+function drawPanel(keepScroll) {
+  const step = S.steps.find(s => s.id === shown) || S.steps[0];
+  const idx = S.steps.indexOf(step);
+  const p = $("#panel"); p.textContent = "";
+  p.append(el("div", { class: "kicker", text: "Step " + (idx + 1) + " of " + S.steps.length }),
+    el("h1", {}, step.title, el("span", { class: "tag " + (step.required ? "req" : "opt"), text: step.id === "welcome" || step.id === "finish" ? "" : step.required ? "Needed" : "Optional" })),
+    el("p", { class: "sub", text: step.blurb }));
+  if (step.id === "finish") p.append(finishNode(step)); else if (step.detail) p.append(el("div", { class: "detail", text: step.detail }));
+  if (step.items && step.items.length) p.append(el("div", { class: "items" }, step.items.map(it => itemNode(step, it))));
+  if (step.perm_items) p.append(el("div", { class: "items" }, step.perm_items.map(it => itemNode(step, it))));
+  for (const f of step.fields || []) p.append(fieldNode(step, f));
+  if (step.keys) p.append(el("div", { class: "items" }, step.keys.map(k => keyNode(step, k))));
+  const row = el("div", { class: "row" });
+  for (const a of [...(step.actions || []), ...(step.extra_actions || [])]) {
+    row.append(el("button", { class: "btn" + (a.primary ? "" : " ghost"), text: a.label, onclick: ev => press(step, a, ev.target) }));
+  }
+  for (const l of step.links || []) row.append(el("a", { class: "btn ghost", href: l.href, target: l.external ? "_blank" : "_self", rel: "noopener", text: l.label }));
+  if (row.children.length) p.append(row);
+  for (const n of jobNode(step)) p.append(n);
+  const r = replies[step.id];
+  if (r && r.message) p.append(el("div", { class: "msg " + (r.ok ? "ok" : "bad"), text: r.message }));
+  if (step.note) p.append(el("p", { class: "note", text: step.note }));
+  const nav = el("div", { class: "nav" });
+  nav.append(idx > 0 ? el("button", { class: "btn ghost", text: "← Back", onclick: () => go(S.steps[idx - 1].id) }) : el("span"));
+  const right = el("div", { class: "row", style: "margin:0" });
+  if (!step.required && step.id !== "welcome" && step.id !== "finish" && step.status !== "done")
+    right.append(el("button", { class: "btn ghost", text: "Skip for now", onclick: async () => { await rpc("setup_skip", step.id); await go(S.steps[idx + 1].id, true); } }));
+  if (idx < S.steps.length - 1) right.append(el("button", { class: "btn" + (step.status === "done" ? "" : " ghost"), text: "Next →", onclick: () => go(S.steps[idx + 1].id) }));
+  nav.append(right);
+  p.append(nav);
+}
+
+function finishNode(step) {
+  const box = el("div", {});
+  const missing = S.missing || [];
+  box.append(el("div", { class: "detail", text: missing.length ? "Before G.I.L. can start, finish: " + missing.join(", ") + "." : "Everything G.I.L. needs is ready. Here is how it looks:" }));
+  const items = S.steps.filter(s => s.id !== "finish" && s.id !== "welcome").map(s =>
+    ({ label: s.title, status: s.status === "done" ? "done" : s.status === "skipped" || !s.required ? "info" : "todo",
+       detail: s.status === "done" ? "ready" : s.status === "skipped" ? "skipped — do it later from the ◈ menu" : s.required ? "not done yet" : "not done (optional)" }));
+  box.append(el("div", { class: "items" }, items.map(it => itemNode(step, it))));
+  return box;
+}
+
+function done() {
+  const p = $("#panel"); p.textContent = "";
+  p.append(el("div", { class: "kicker", text: "All set" }), el("h1", { text: "G.I.L. is ready" }),
+    el("div", { class: "detail", text: "Look for ◈ in the menu bar at the top of your screen — that is G.I.L. Press Ctrl+Shift+G, or say “Hey G.I.L.”, any time. " +
+      "G.I.L. will open its chat in a moment. You can close this window." }),
+    el("div", { class: "row" }, el("button", { class: "btn", text: "Close this window", onclick: () => window.close() })));
+}
+
+async function go(id, fresh) {
+  shown = id;
+  await rpc("setup_goto", id);
+  if (fresh) await refresh(true); else { drawRail(); drawPanel(); }
+  window.scrollTo(0, 0);
+}
+
+async function refresh(force) {
+  const s = await rpc("setup_state");
+  if (!s) { if (!S) $("#panel").textContent = "G.I.L. isn't answering. Is it still running? Look for ◈ in the menu bar."; return; }
+  const key = JSON.stringify(s);
+  if (!force && key === lastKey) return;
+  const typing = document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
+  if (!force && typing) { S = s; return; }                           // never redraw under the person's cursor
+  lastKey = key; S = s;
+  if (!shown || !S.steps.find(x => x.id === shown)) shown = S.current;
+  drawRail(); drawPanel();
+}
+
+refresh(true);
+setInterval(() => { if (!busy) refresh(false); }, 1500);
+</script>
+</body>
+</html>

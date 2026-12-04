@@ -13,7 +13,8 @@ import gesture_catalog as cat
 import gesture_platform
 import gesture_service as svc_mod
 import gestures
-from mac import app as mac_app, backend as mac_backend, camera_worker as cw, cli, links, paths, pointer, proc, system, window
+from mac import (app as mac_app, backend as mac_backend, camera_worker as cw, cli, links, paths, pointer, proc, system,
+                 window, session as session_mod, setup_flow)
 from tests.macfakes import FakeAV, FakeAppKit, FakeAppServices, FakeQuartz, Sys
 from tests.test_gestures import FPS, _FakePy, _RunNow, _TempPrefs
 
@@ -579,6 +580,7 @@ class TestMenuApp(_TempPrefs):
         super().setUp()
         import gesture_hub
         self.hub = gesture_hub
+        self.needs_setup, self.completion_hooks, self.session_starts = True, [], []
         self.rumps = FakeRumps()
         self.svc = MagicMock()
         self.svc.snapshot.return_value = {"on": False, "phase": "off", "message": "Gestures are off", "last": {}}
@@ -595,7 +597,10 @@ class TestMenuApp(_TempPrefs):
                    patch.object(svc_mod, "get", return_value=self.svc),
                    patch.object(links, "app_path", lambda b: None),
                    patch.object(cat, "QUICK", quick), patch.object(cat, "QUICK_BY_ID", {q["id"]: q for q in quick}),
-                   patch.dict(os.environ, {"GIL_SMOKE_SECONDS": "0.01"})]
+                   patch.dict(os.environ, {"GIL_SMOKE_SECONDS": "0.01"}),
+                   patch.object(setup_flow, "needs_setup", lambda: self.needs_setup),
+                   patch.object(setup_flow, "_on_complete", self.completion_hooks),
+                   patch.object(session_mod.Session, "start", lambda sess: self.session_starts.append(1) or True)]
         for p in self._p:
             p.start()
         self.sys = Sys(rumps=self.rumps, run={"osascript": VOLUME})
@@ -622,9 +627,11 @@ class TestMenuApp(_TempPrefs):
     def test_the_menu_has_everything_a_person_needs(self):
         app = self.start()
         self.assertEqual(self.titles(app), [
-            "Gestures are off", "Turn gestures on", "Setup & self-check…", "Choose what each gesture does…",
+            "Starting…", "Open the chat", "Wake G.I.L.  (Ctrl+Shift+G)", "Silence G.I.L.'s voice", "Sign in…",
+            "Gestures are off", "Turn gestures on", "Choose what each gesture does…",
+            "Setup guide…", "Setup & self-check…", "Check for updates…",
             "Copy report (to paste in a message)", "Show the log folder", "Quit G.I.L."])
-        self.assertEqual(app.title, "✋ Off")
+        self.assertEqual(app.title, "◈ …")
         self.assertIsNone(app.quit_button)                                # we have our own Quit, which shuts the camera first
 
     def test_the_icon_follows_the_service_and_the_smoke_run_ends_itself(self):
@@ -634,9 +641,11 @@ class TestMenuApp(_TempPrefs):
         self.svc.snapshot.return_value = {"on": True, "phase": "ready", "message": "Gestures on", "last": {}}
         time.sleep(0.05)
         timer.callback(None)
-        self.assertEqual(app.title, "✋ On")
+        self.assertEqual(app.title, "◈ … ✋")                              # G.I.L. not signed in yet; the hand camera is on
         self.assertEqual(app.toggle_item.title, "Turn gestures off")
-        self.assertIn("watching", app.status_item.title)
+        self.assertIn("watching", app.gesture_item.title)
+        self.assertEqual(app.status_item.title, "Starting…")
+        self.assertFalse(app.signin_item.hidden)                           # not signed in: the menu offers it
         self.assertEqual(self.rumps.quit_calls, 1)                        # GIL_SMOKE_SECONDS: used by the build's smoke test
 
     def test_a_broken_snapshot_does_not_kill_the_menu(self):
@@ -651,30 +660,53 @@ class TestMenuApp(_TempPrefs):
         self.assertTrue(wait_for(lambda: self.svc.start.called))
         item["Setup & self-check…"].callback(None)
         self.assertTrue(wait_for(lambda: any(c[-1] == "http://127.0.0.1:8751/check" for c in self.sys.ran("open"))))
+        item["Setup guide…"].callback(None)
+        self.assertTrue(wait_for(lambda: any(c[-1] == "http://127.0.0.1:8751/setup" for c in self.sys.ran("open"))))
         item["Choose what each gesture does…"].callback(None)
         self.assertTrue(wait_for(lambda: any(c[-1] == "http://127.0.0.1:8751/" for c in self.sys.ran("open"))))
         item["Show the log folder"].callback(None)
         self.assertEqual(self.sys.ran("open")[-1][1], str(self.tmp))
         item["Copy report (to paste in a message)"].callback(None)
         self.assertTrue(self.sys.ran("pbcopy"))
+        item["Sign in…"].callback(None)
+        self.assertTrue(wait_for(lambda: self.session_starts))
         item["Quit G.I.L."].callback(None)
         self.svc.stop.assert_called()
         self.hub.stop_server.assert_called()
         self.assertEqual(self.rumps.quit_calls, 1)
 
-    def test_first_time_it_shows_the_setup_page_and_when_asked_starts_the_gestures(self):
+    def test_first_time_it_shows_the_setup_guide_and_starts_g_i_l_when_it_is_finished(self):
         os.environ.pop("GIL_SMOKE_SECONDS")
         with patch.object(mac_app.threading, "Timer") as timer:
             self.start()
         timer.assert_called_once()
         self.assertEqual(timer.call_args[0][0], 1.5)
-        cat.set_pref("setup_done", True)
-        cat.set_pref("startup", "on")
+        self.assertEqual(self.session_starts, [])                         # nobody is signed in yet
+        self.assertEqual(len(self.completion_hooks), 1)                   # …but finishing the setup starts G.I.L.
+        self.completion_hooks[0]()
+        self.assertEqual(self.session_starts, [1])
+
+    def test_after_the_setup_it_signs_in_and_starts_straight_away(self):
+        os.environ.pop("GIL_SMOKE_SECONDS")
+        self.needs_setup = False
         with patch.object(mac_app.threading, "Timer") as timer:
-            mac_app._lock_file = None
             self.start()
-            self.assertTrue(wait_for(lambda: self.svc.start.called))
         timer.assert_not_called()
+        self.assertEqual(self.session_starts, [1])
+        self.assertEqual(self.completion_hooks, [])
+
+    def test_opened_by_the_mac_at_login_it_does_not_pop_the_chat_up(self):
+        os.environ.pop("GIL_SMOKE_SECONDS")
+        self.needs_setup = False
+        seen = {}
+        real = session_mod.Session.__init__
+
+        def spy(sess, *a, **k):
+            seen.update(k)
+            real(sess, *a, **k)
+        with patch.object(session_mod.Session, "__init__", spy):
+            self.assertEqual(mac_app.run_menu_app(["--login"]), 0)
+        self.assertFalse(seen["open_chat_at_start"])
 
     def test_a_second_copy_says_so_and_stops(self):
         self.fcntl.flock.side_effect = BlockingIOError

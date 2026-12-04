@@ -40,6 +40,8 @@ def badge_lines(s: dict, now: float | None = None) -> tuple[str, str, str, float
         return "warn", "Starting gestures…", _short(s.get("message")) or "Opening the camera", 0.0
     if s.get("learning"):
         return "purple", "Setup — actions paused", "Nothing runs while you set up", 0.0
+    if s.get("asking"):
+        return "accent", "Turn on gestures?", "Say yes, always, or not now", 0.0
     if last.get("text") and now - float(last.get("ts") or 0) < FIRED_FOR:
         who = last.get("name") or ""
         return "ok", last["text"], (f"{who} · done" if who else "done"), 1.0

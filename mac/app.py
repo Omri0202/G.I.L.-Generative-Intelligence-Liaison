@@ -4,7 +4,7 @@ mac/app.py — G.I.L. for Mac: the program the user opens.
 One executable, three jobs, chosen by its first argument (a packaged app has no `python` to start
 other scripts with, so it starts ITSELF again):
 
-    (nothing)          the menu-bar app: ✋ in the menu bar, the on-screen sign, the setup page
+    (nothing)          the menu-bar app: ◈ in the menu bar — the guided setup, signing in, then all of G.I.L.
     --camera-worker    the camera process (mac/camera_worker.py)
     --self-check       print the self-check report and exit (mac/cli.py)
 
@@ -32,9 +32,10 @@ def _fatal(message: str) -> None:
 # ── what the menu does (no AppKit in here: tested on any computer) ─────────────
 
 class Controller:
-    def __init__(self, service, hub, opener, clipboard, report, logs_dir, quit_fn=lambda: None):
+    def __init__(self, service, hub, opener, clipboard, report, logs_dir, quit_fn=lambda: None, session=None):
         self.svc, self.hub, self.open_page, self.clipboard = service, hub, opener, clipboard
         self.report, self.logs_dir, self._quit = report, logs_dir, quit_fn
+        self.session = session
         self._busy = threading.Lock()
 
     # titles
@@ -70,6 +71,35 @@ class Controller:
     def open_setup_check(self) -> bool:
         return self.open_page("/check")
 
+    def open_setup_guide(self) -> bool:
+        return self.open_page("/setup")
+
+    @staticmethod
+    def menu_title(snap: dict, session=None) -> str:
+        """The menu-bar text: ◈ for G.I.L. (what it is doing), ✋ added while the hand camera is on."""
+        base = session.title() if session is not None else "◈"
+        if snap.get("on"):
+            base += " ✋!" if snap.get("phase") == "error" else " ✋"
+        return base
+
+    # things the session does (each says what happened, for the notification)
+    def open_chat(self) -> bool:
+        if self.session is None or not self.session.open_chat():
+            return self.open_setup_guide() if self.session is None else False
+        return True
+
+    def wake(self) -> bool:
+        return bool(self.session and self.session.wake())
+
+    def toggle_voice(self) -> str:
+        return self.session.toggle_voice() if self.session else "G.I.L. isn't signed in yet."
+
+    def sign_in(self) -> bool:
+        return bool(self.session and self.session.start())
+
+    def check_updates(self) -> str:
+        return self.session.check_updates() if self.session else "Sign in first, then check for updates."
+
     def open_gesture_settings(self, first_time: bool = False) -> bool:
         return self.open_page("/?setup=1" if first_time else "/")
 
@@ -80,6 +110,11 @@ class Controller:
         return self.open_page(None, folder=self.logs_dir)
 
     def quit(self) -> None:
+        if self.session is not None:
+            try:
+                self.session.shutdown()
+            except Exception:
+                pass
         try:
             self.svc.stop()
         except Exception:
@@ -126,6 +161,18 @@ def _page_opener(hub):
     return open_page
 
 
+def _target_opener(open_page):
+    """What G.I.L.'s window calls to open something: a page of its own ("/setup") or a folder on the Mac."""
+    from . import proc
+
+    def open_target(target) -> bool:
+        target = str(target or "")
+        if target.startswith("/"):
+            return open_page(target)
+        return proc.run([proc.OPEN, target], 8)[0] == 0
+    return open_target
+
+
 def _copy_to_clipboard(text: str) -> bool:
     from . import proc
     return proc.run([proc.PBCOPY], 5, input_text=text)[0] == 0
@@ -135,7 +182,7 @@ def run_menu_app(argv: list[str]) -> int:
     from . import native, paths
     env = paths.setup_environment()
     if not single_instance(env["data"]):
-        _fatal("G.I.L. is already running.\n\nLook for ✋ in the menu bar at the top of the screen.")
+        _fatal("G.I.L. is already running.\n\nLook for ◈ in the menu bar at the top of the screen.")
         return 0
 
     from logger import get as get_log
@@ -148,27 +195,43 @@ def run_menu_app(argv: list[str]) -> int:
         _fatal("A part of the app (the menu-bar library) is missing.\nPlease send the self-check report to Omri.")
         return 1
 
-    import gesture_catalog
+    from . import checks, desktop, overlay, secrets, session as session_mod, setup_flow
+    secrets.apply_to_environ()                       # the Groq key etc. the person saved in the setup
     import gesture_hub
     import gesture_service
-    from . import checks, overlay
 
     svc = gesture_service.get()
     threading.Thread(target=gesture_hub.start_server, daemon=True, name="GIL-Hub").start()
-    ctl = Controller(svc, gesture_hub, _page_opener(gesture_hub), _copy_to_clipboard,
-                     checks.report_text, paths.logs_dir(), quit_fn=lambda: rumps.quit_application())
+    open_page = _page_opener(gesture_hub)
+    from_login = "--login" in argv                   # the Mac opened us at login: stay in the menu bar, don't pop the chat up
+    sess = session_mod.Session(opener=_target_opener(open_page), notifier=desktop.notify,
+                               quit_fn=lambda: rumps.quit_application(), open_chat_at_start=not from_login)
+    ctl = Controller(svc, gesture_hub, open_page, _copy_to_clipboard, checks.report_text, paths.logs_dir(),
+                     quit_fn=lambda: rumps.quit_application(), session=sess)
     badge = overlay.Overlay(svc)
     smoke = float(os.environ.get("GIL_SMOKE_SECONDS", "0") or 0)
+    run_in_thread = lambda fn, name: (lambda _=None: threading.Thread(target=fn, daemon=True, name=name).start())
 
     class MenuApp(rumps.App):
         def __init__(self):
-            super().__init__("G.I.L.", title=TITLE_OFF, quit_button=None)
-            self.status_item = rumps.MenuItem("Gestures are off")
+            super().__init__("G.I.L.", title="◈ …", quit_button=None)
+            self.status_item = rumps.MenuItem("Starting…")
+            self.gesture_item = rumps.MenuItem("Gestures are off")
+            self.voice_item = rumps.MenuItem("Silence G.I.L.'s voice", callback=run_in_thread(ctl.toggle_voice, "GIL-Voice"))
             self.toggle_item = rumps.MenuItem("Turn gestures on", callback=self.on_toggle)
+            self.signin_item = rumps.MenuItem("Sign in…", callback=run_in_thread(ctl.sign_in, "GIL-SignIn"))
             self.menu = [
-                self.status_item, self.toggle_item, None,
-                rumps.MenuItem("Setup & self-check…", callback=lambda _: threading.Thread(target=ctl.open_setup_check, daemon=True).start()),
-                rumps.MenuItem("Choose what each gesture does…", callback=lambda _: threading.Thread(target=ctl.open_gesture_settings, daemon=True).start()),
+                self.status_item, None,
+                rumps.MenuItem("Open the chat", callback=run_in_thread(ctl.open_chat, "GIL-Chat")),
+                rumps.MenuItem("Wake G.I.L.  (Ctrl+Shift+G)", callback=run_in_thread(ctl.wake, "GIL-Wake")),
+                self.voice_item, self.signin_item, None,
+                self.gesture_item, self.toggle_item,
+                rumps.MenuItem("Choose what each gesture does…", callback=run_in_thread(ctl.open_gesture_settings, "GIL-Gestures")),
+                None,
+                rumps.MenuItem("Setup guide…", callback=run_in_thread(ctl.open_setup_guide, "GIL-Setup")),
+                rumps.MenuItem("Setup & self-check…", callback=run_in_thread(ctl.open_setup_check, "GIL-Check")),
+                rumps.MenuItem("Check for updates…", callback=lambda _: threading.Thread(
+                    target=lambda: desktop.notify("G.I.L.", ctl.check_updates()), daemon=True).start()),
                 None,
                 rumps.MenuItem("Copy report (to paste in a message)", callback=lambda _: ctl.copy_report()),
                 rumps.MenuItem("Show the log folder", callback=lambda _: ctl.show_logs()),
@@ -185,9 +248,12 @@ def run_menu_app(argv: list[str]) -> int:
         def tick(self, _):
             try:
                 snap = svc.snapshot()
-                self.title = ctl.title_for(snap)
-                self.status_item.title = ctl.status_line(snap)
+                self.title = ctl.menu_title(snap, sess)
+                self.status_item.title = sess.line()
+                self.gesture_item.title = ctl.status_line(snap)
                 self.toggle_item.title = ctl.toggle_label(snap)
+                self.voice_item.title = "Silence G.I.L.'s voice" if sess.voice_is_on() else "Let G.I.L. speak again"
+                self.signin_item.hidden = sess.state in (session_mod.RUNNING, session_mod.SIGNING_IN)
                 badge.update(snap)
             except Exception:
                 log.debug("menu tick failed", exc_info=True)
@@ -197,13 +263,13 @@ def run_menu_app(argv: list[str]) -> int:
                 rumps.quit_application()
 
     app = MenuApp()
-    prefs = gesture_catalog.prefs()
     if smoke:
         pass
-    elif prefs.get("startup") == "on":
-        threading.Thread(target=svc.start, daemon=True, name="GIL-AutoStart").start()
-    if not smoke and not prefs.get("setup_done"):
-        threading.Timer(1.5, ctl.open_setup_check).start()       # first time: show the person what to do
+    elif setup_flow.needs_setup():
+        setup_flow.on_complete(sess.start)           # when the setup is finished, G.I.L. starts by itself
+        threading.Timer(1.5, ctl.open_setup_guide).start()   # first time: walk the person through everything
+    else:
+        sess.start()
     app.run()
     return 0
 

@@ -9,6 +9,7 @@ the user's tabs or logins.
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 from . import links, proc
@@ -54,3 +55,56 @@ def raise_window() -> bool:
         return False
     rc, _, _ = proc.run([proc.OPEN, "-a", _last_app[0]], 8)
     return rc == 0
+
+
+# ── a window we can close again ───────────────────────────────────────────────
+
+#: the program inside each Chromium browser's .app
+_BINARIES = {"chrome": "Google Chrome", "edge": "Microsoft Edge", "brave": "Brave Browser"}
+
+
+def chromium_binary() -> Path | None:
+    """The executable of the first installed Chrome / Edge / Brave, or None."""
+    for bid in _APP_BROWSERS:
+        app = links.app_path(bid)
+        if app is None:
+            continue
+        exe = app / "Contents" / "MacOS" / _BINARIES[bid]
+        if exe.is_file():
+            return exe
+    return None
+
+
+def launch_window(url: str, profile: Path | str, fullscreen: bool = False,
+                  size: tuple[int, int] = (1180, 860)) -> subprocess.Popen | None:
+    """Show `url` as a chromeless app window in its OWN browser process (its own throw-away profile), so the
+    caller keeps a handle it can close. Returns None if no Chromium browser is installed."""
+    exe = chromium_binary()
+    if exe is None:
+        return None
+    args = [str(exe), f"--app={url}", f"--user-data-dir={profile}", "--no-first-run",
+            "--no-default-browser-check", "--disable-extensions"]
+    args += ["--start-fullscreen"] if fullscreen else [f"--window-size={size[0]},{size[1]}"]
+    try:
+        return subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, close_fds=True)
+    except OSError:
+        return None
+
+
+def open_in_default_browser(url: str) -> bool:
+    return proc.run([proc.OPEN, url], 10)[0] == 0
+
+
+def close_window(handle: subprocess.Popen | None) -> None:
+    """Close a window opened by launch_window()."""
+    if handle is None or handle.poll() is not None:
+        return
+    try:
+        handle.terminate()
+        handle.wait(timeout=3)
+    except Exception:
+        try:
+            handle.kill()
+        except Exception:
+            pass

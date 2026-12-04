@@ -9,6 +9,8 @@ command line. `host_name()` says which, so the instructions name the right one.
   Accessibility  move the pointer, press media keys   (the user must switch it on in Settings)
   Screen Rec.    take screenshots of other apps       (optional: there is a fallback)
   Microphone     voice commands                       (full G.I.L.)
+  Input Monitoring  the keyboard shortcuts (Ctrl+Shift+G…)  (optional)
+  Automation     move windows, read what Spotify plays (optional; macOS asks per app)
 
 Every function returns plain data; the Settings pane and the prompt are opened by `open_settings`/`request_*`.
 """
@@ -107,10 +109,32 @@ def screen_recording_status() -> str:
         return UNKNOWN
 
 
+def input_monitoring_status() -> str:
+    """GRANTED when this app may hear the keyboard shortcuts (Ctrl+Shift+G …) while another app is in front."""
+    q = native.get("Quartz")
+    if q is None or not hasattr(q, "CGPreflightListenEventAccess"):
+        return UNKNOWN
+    try:
+        return GRANTED if q.CGPreflightListenEventAccess() else DENIED
+    except Exception:
+        return UNKNOWN
+
+
+def automation_status(target: str = "System Events") -> str:
+    """Whether this app may control `target`. Asking is the only way to find out, and macOS shows its own
+    'wants to control …' box the first time — so this is only called when the person pressed the button."""
+    rc, _, err = proc.osascript(f'tell application "{target}" to get name', 12)
+    if rc == 0:
+        return GRANTED
+    if "-1743" in err or "not allowed" in err.lower():
+        return DENIED
+    return UNKNOWN
+
+
 def status(kind: str) -> str:
     return {"camera": camera_status, "microphone": microphone_status,
-            "accessibility": accessibility_status, "screen": screen_recording_status}.get(
-        kind, lambda: UNKNOWN)()
+            "accessibility": accessibility_status, "screen": screen_recording_status,
+            "input": input_monitoring_status}.get(kind, lambda: UNKNOWN)()
 
 
 # ── making macOS ask ──────────────────────────────────────────────────────────
@@ -169,9 +193,21 @@ def request_screen_recording() -> str:
     return screen_recording_status()
 
 
+def request_input_monitoring() -> str:
+    q = native.get("Quartz")
+    try:
+        if q is not None and hasattr(q, "CGRequestListenEventAccess"):
+            return GRANTED if q.CGRequestListenEventAccess() else DENIED
+    except Exception:
+        pass
+    open_settings("input")
+    return input_monitoring_status()
+
+
 def request(kind: str) -> str:
     return {"camera": request_camera, "microphone": request_microphone,
-            "accessibility": request_accessibility, "screen": request_screen_recording}.get(
+            "accessibility": request_accessibility, "screen": request_screen_recording,
+            "input": request_input_monitoring, "automation": automation_status}.get(
         kind, lambda: UNKNOWN)()
 
 
@@ -200,7 +236,8 @@ def fix_text(kind: str, state: str, version: str | None = None) -> str:
     where = where_in_settings(kind, version)
     what = {"camera": "see your hand", "microphone": "hear you",
             "accessibility": "move the pointer and press media keys",
-            "screen": "take screenshots of your windows"}.get(kind, "work")
+            "screen": "take screenshots of your windows",
+            "input": "hear the keyboard shortcuts", "automation": "move windows and read what is playing"}.get(kind, "work")
     if state == GRANTED:
         return ""
     if state == NOT_ASKED:

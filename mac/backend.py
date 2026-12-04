@@ -109,9 +109,9 @@ class MacBackend:
 
     # ── extras the hub page can call ──────────────────────────────────────────
     def hub_api(self) -> dict:
-        from . import checks
-        return checks.api()
+        from . import checks, setup_flow
+        return {**checks.api(), **setup_flow.api()}
 
     def hub_pages(self) -> dict:
-        from . import checks
-        return checks.pages()
+        from . import checks, setup_flow
+        return {**checks.pages(), **setup_flow.pages()}
