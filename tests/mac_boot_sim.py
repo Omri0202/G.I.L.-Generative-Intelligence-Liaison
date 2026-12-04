@@ -138,6 +138,13 @@ try:
         time.sleep(0.1)
     port = getattr(gesture_hub, "_port", 0)
     result["hub_port"] = bool(port)
+    result["hub_state"] = {"httpd": getattr(gesture_hub, "_httpd", None) is not None,
+                           "threads": sorted(t.name for t in threading.enumerate())}
+    try:                                                   # what the app's own log says about the hub, for a failing run
+        with open(os.path.join(tmp, "gil.log"), encoding="utf-8", errors="replace") as fh:
+            result["log_tail"] = [l.rstrip()[:200] for l in fh.readlines() if "hub" in l.lower() or "ERROR" in l][-12:]
+    except OSError:
+        result["log_tail"] = []
     if port:
         page = urllib.request.urlopen(f"http://127.0.0.1:{port}/setup", timeout=10)
         body = page.read().decode("utf-8")

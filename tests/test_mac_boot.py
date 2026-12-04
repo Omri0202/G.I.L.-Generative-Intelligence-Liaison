@@ -91,8 +91,12 @@ class TestAReturningStart(unittest.TestCase):
     def test_the_menu_bar_settles_on_the_plain_sign(self):
         self.assertEqual(self.r["menu_titles"][-1], "◈")
 
+    def test_the_web_server_is_running(self):
+        self.assertTrue(self.r["hub_port"], self.r)
+
     def test_the_setup_guide_remembers_what_was_done(self):
-        states = dict(self.r["setup_steps"])
+        states = dict(self.r.get("setup_steps") or [], **{})
+        self.assertTrue(states, self.r)
         for done in ("you", "account", "brain", "finish"):
             self.assertEqual(states[done], "done", states)
         self.assertTrue(self.r["setup_complete"])
