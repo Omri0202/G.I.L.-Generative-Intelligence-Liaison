@@ -67,7 +67,8 @@ jobs:
       - name: Tests (macOS faked, real libraries)
         run: >
           python -m pytest tests/test_gestures.py tests/test_mac_core.py tests/test_mac_app.py tests/test_mac_integration.py
-          tests/test_mac_setup.py tests/test_mac_desktop.py tests/test_mac_shared.py tests/test_mac_packaging.py -q
+          tests/test_mac_setup.py tests/test_mac_desktop.py tests/test_mac_shared.py tests/test_mac_engine.py tests/test_mac_boot.py
+          tests/test_mac_packaging.py -q
 
       # These only run on a real Mac: they check the assumptions the fakes are built on (the shape of ioreg's answer, that the
       # login item is a valid property list, that the macOS frameworks load, that the setup guide builds).

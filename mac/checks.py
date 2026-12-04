@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import platform as _platform
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -232,6 +233,28 @@ def _log_tail(lines: int = 25) -> str:
         return "(no log yet)"
 
 
+_SECRET_PATTERNS = [
+    # a key with a well-known beginning (Groq, Claude, OpenAI-style, OpenRouter, Tavily, GitHub, Slack, Google…)
+    (re.compile(r"\b(gsk_|sk-ant-|sk-or-|sk-|tvly-|ghp_|gho_|github_pat_|xox[abpr]-|AIza|ya29\.)[A-Za-z0-9_\-\.]{6,}"), r"\1…(hidden)"),
+    # "Authorization: Bearer abc…"
+    (re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._\-~+/=]{8,}"), r"\1 (hidden)"),
+    # "token=abc…", "password: abc…", "api key is abc…", "client_secret = abc…"
+    (re.compile(r"""(?i)\b(password|passwd|pwd|token|secret|api[_ -]?key|client[_ -]?secret)(\s*[=:]\s*|\s+is\s+)[^\s,;"']+"""),
+     r"\1\2(hidden)"),
+    # an email address
+    (re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}"), "(email hidden)"),
+    # any other long unbroken run of letters and digits: a key or a token of some kind
+    (re.compile(r"\b(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{32,}\b"), "(hidden)"),
+]
+
+
+def redact(text: str) -> str:
+    """The report is pasted into a message, so keys, tokens, passwords and email addresses are blanked out of it first."""
+    for pattern, repl in _SECRET_PATTERNS:
+        text = pattern.sub(repl, text)
+    return text
+
+
 def report_text(results: list[Result] | None = None, include_log: bool = True) -> str:
     """Plain text the user can paste into a message."""
     results = results if results is not None else run_all()
@@ -259,7 +282,7 @@ def report_text(results: list[Result] | None = None, include_log: bool = True) -
                   f"{len([r for r in results if r.status == TODO])} still to do."]
     if include_log:
         lines += ["", "-- last lines of the log --", _log_tail()]
-    return "\n".join(lines)
+    return redact("\n".join(lines))
 
 
 # ── what the page can do ──────────────────────────────────────────────────────

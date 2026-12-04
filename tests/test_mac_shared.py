@@ -461,6 +461,110 @@ class TestVigilOnAMac(unittest.TestCase):
             self.v._register_protocol()
 
 
+# ── the report is safe to paste into a message ───────────────────────────────
+
+class TestReportRedaction(unittest.TestCase):
+    def test_keys_tokens_passwords_and_emails_are_blanked(self):
+        from mac import checks
+        secrets_in = {
+            "a Groq key": "using gsk_" + "A1b2C3d4" * 6,
+            "a Claude key": "key sk-ant-api03-" + "Zz9" * 14,
+            "an OpenRouter key": "sk-or-v1-" + "ab12" * 10,
+            "a Tavily key": "tvly-" + "x7Y" * 10,
+            "a GitHub token": "ghp_" + "Q1w2E3" * 6,
+            "a bearer header": "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.signature",
+            "a password": "login failed, password: hunter2hunter2",
+            "a token pair": "refresh token=1//0gAbCdEfGhIjKlMnOp",
+            "an email": "Google account: dad.smith+gil@gmail.com connected",
+            "a long unknown token": "id " + "a1" * 25,
+        }
+        for what, line in secrets_in.items():
+            out = checks.redact(line)
+            for needle in ("A1b2C3d4", "Zz9Zz9", "ab12ab12", "x7Yx7Y", "Q1w2E3Q1", "eyJhbGci", "hunter2", "1//0gAbCd",
+                           "dad.smith", "a1a1a1a1"):
+                self.assertNotIn(needle, out, f"{what}: {out}")
+            self.assertIn("hidden", out, what)
+
+    def test_ordinary_report_lines_are_left_alone(self):
+        from mac import checks
+        for line in ("[OK  ] Camera: Allowed for “G.I.L.”. (asked and allowed)",
+                     "Mac: macOS 14.5 Sonoma · MacBookPro18,3 · Apple M1 Pro · 16 GB · app build: arm64",
+                     "Parts: opencv 4.9.0 · mediapipe 0.10.21 · numpy 1.26.4",
+                     "2026-12-03 10:21:07 INFO GIL.mac.app: G.I.L. for Mac starting (frozen=True)",
+                     "/Users/dad/Library/Application Support/GIL/gesture_prefs.json",
+                     "Groq key saved (gsk_…ab12)."):
+            self.assertEqual(checks.redact(line), line, line)
+
+    def test_the_whole_report_is_redacted_including_the_log_tail(self):
+        from mac import checks
+        with patch.object(checks, "_log_tail", lambda lines=25: "oops key gsk_" + "Z9y8X7w6" * 6 + " for dad@example.com"):
+            text = checks.report_text([], include_log=True)
+        self.assertIn("last lines of the log", text)
+        self.assertNotIn("Z9y8X7w6", text)
+        self.assertNotIn("dad@example.com", text)
+
+
+# ── every shared module can be imported on a Mac ──────────────────────────────
+
+class TestImportsOnAMac(unittest.TestCase):
+    def test_every_shared_module_imports_when_the_windows_parts_do_not_exist(self):
+        """A separate process pretends to be a Mac (sys.platform, no ctypes.windll, no winreg/msvcrt/winsound/tkinter/win32…)
+        and imports every module the Mac app can reach: a Windows-only call at the top of a file would crash the app at start."""
+        import json, subprocess
+        tmp = tempfile.mkdtemp()
+        try:
+            env = dict(os.environ, GIL_DATA_DIR=tmp, GIL_LOG_DIR=tmp)
+            done = subprocess.run([sys.executable, "-I", str(ROOT / "tests" / "mac_import_sim.py"), str(ROOT)],
+                                  capture_output=True, text=True, timeout=240, env=env)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        result = json.loads(done.stdout.strip().splitlines()[-1])
+        self.assertEqual(result["bad"], [])
+        self.assertGreater(result["modules"], 100)
+
+
+# ── errors nobody caught reach the log ────────────────────────────────────────
+
+class TestUncaughtErrorsAreLogged(unittest.TestCase):
+    def test_a_crash_in_a_background_thread_is_written_to_the_log(self):
+        import logging, threading
+        from mac import app
+        records = []
+
+        class Grab(logging.Handler):
+            def emit(self, record):
+                records.append(record)
+        log = logging.getLogger("gil_test_uncaught")
+        log.setLevel(logging.DEBUG)
+        handler = Grab()
+        log.addHandler(handler)
+        old_thread_hook, old_main_hook = threading.excepthook, sys.excepthook
+        try:
+            app.install_error_logging(log)
+
+            def boom():
+                raise ValueError("the sky fell")
+            t = threading.Thread(target=boom, name="GIL-Test")
+            t.start()
+            t.join()
+            self.assertEqual(len(records), 1)
+            self.assertIn("GIL-Test", records[0].getMessage())
+            self.assertIn("the sky fell", records[0].getMessage())
+            self.assertIsNotNone(records[0].exc_info)                       # the whole traceback is kept
+            records.clear()
+
+            def quiet():
+                raise SystemExit(0)                                         # a thread that simply ends is not an error
+            t = threading.Thread(target=quiet)
+            t.start()
+            t.join()
+            self.assertEqual(records, [])
+        finally:
+            threading.excepthook, sys.excepthook = old_thread_hook, old_main_hook
+            log.removeHandler(handler)
+
+
 # ── a guard against the Windows-only calls creeping back in ───────────────────
 
 class TestNoUnguardedWindowsCalls(unittest.TestCase):

@@ -178,6 +178,25 @@ def _copy_to_clipboard(text: str) -> bool:
     return proc.run([proc.PBCOPY], 5, input_text=text)[0] == 0
 
 
+def install_error_logging(log) -> None:
+    """An error nobody caught — in a background thread, or on the main one — goes to G.I.L.'s log file, so the report the person
+    copies (and the log folder) shows it. Run from Finder, the app has no terminal: without this such an error vanishes."""
+    def thread_hook(args):
+        if args.exc_type is SystemExit:
+            return
+        name = getattr(args.thread, "name", "?")
+        log.error("uncaught error in thread %s: %s: %s", name, getattr(args.exc_type, "__name__", "?"), args.exc_value,
+                  exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+
+    def main_hook(exc_type, exc, tb):
+        if not issubclass(exc_type, KeyboardInterrupt):
+            log.error("uncaught error: %s: %s", exc_type.__name__, exc, exc_info=(exc_type, exc, tb))
+        sys.__excepthook__(exc_type, exc, tb)
+
+    threading.excepthook = thread_hook
+    sys.excepthook = main_hook
+
+
 def run_menu_app(argv: list[str]) -> int:
     from . import native, paths
     env = paths.setup_environment()
@@ -187,6 +206,7 @@ def run_menu_app(argv: list[str]) -> int:
 
     from logger import get as get_log
     log = get_log("mac.app")
+    install_error_logging(log)
     log.info("G.I.L. for Mac starting (frozen=%s, argv=%s)", getattr(sys, "frozen", False), argv)
 
     rumps = native.get("rumps")
