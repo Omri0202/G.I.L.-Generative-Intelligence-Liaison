@@ -41,6 +41,7 @@ _PROTECTED = {
     "gesture_config.json",
     "gesture_prefs.json",
     "face_embeddings.json",
+    "face_learned.json",
 }
 
 
