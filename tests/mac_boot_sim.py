@@ -138,8 +138,12 @@ try:
         time.sleep(0.1)
     port = getattr(gesture_hub, "_port", 0)
     result["hub_port"] = bool(port)
+    import traceback as _tb
+    frames = sys._current_frames()
     result["hub_state"] = {"httpd": getattr(gesture_hub, "_httpd", None) is not None,
-                           "threads": sorted(t.name for t in threading.enumerate())}
+                           "threads": sorted(t.name for t in threading.enumerate()),
+                           "hub_thread_stack": [l.strip() for t in threading.enumerate() if t.name == "GIL-Hub"
+                                                for l in _tb.format_stack(frames[t.ident])[-3:]]}
     try:                                                   # what the app's own log says about the hub, for a failing run
         with open(os.path.join(tmp, "gil.log"), encoding="utf-8", errors="replace") as fh:
             result["log_tail"] = [l.rstrip()[:200] for l in fh.readlines() if "hub" in l.lower() or "ERROR" in l][-12:]

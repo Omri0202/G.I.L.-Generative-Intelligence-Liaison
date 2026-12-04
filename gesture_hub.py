@@ -24,7 +24,8 @@ import subprocess
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from fastserver import QuickHTTPServer as ThreadingHTTPServer      # (no slow name lookup at start)
 from pathlib import Path
 
 import gesture_catalog as catalog

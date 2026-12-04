@@ -353,7 +353,8 @@ def run_web_login(timeout: float = 300.0) -> str | None | bool:
     import json as _json
     import queue
     import threading
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from http.server import BaseHTTPRequestHandler
+    from fastserver import QuickHTTPServer as ThreadingHTTPServer      # (no slow name lookup at start)
 
     if not _LOGIN_PAGE.exists():
         return False

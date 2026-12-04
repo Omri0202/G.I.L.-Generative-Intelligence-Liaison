@@ -56,7 +56,8 @@ try:
 except (ImportError, ValueError):     # not Windows: Vigil in the cloud
     wintypes = None
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from fastserver import QuickHTTPServer as ThreadingHTTPServer      # (no slow name lookup at start)
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
