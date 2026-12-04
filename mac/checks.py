@@ -21,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import VERSION, camera_worker, native, paths, permissions, sysinfo, system
+from .helper import HELPER
 
 OK, TODO, FAIL, WARN, INFO = "ok", "todo", "fail", "warn", "info"
 _ICON = {OK: "OK  ", TODO: "TODO", FAIL: "FAIL", WARN: "WARN", INFO: "info"}
@@ -103,7 +104,7 @@ def check_app() -> Result:
         f"{k.replace('opencv-python-headless', 'opencv')} {v}" for k, v in libs.items() if v != "NOT INSTALLED")
     if missing:
         return Result("app", "Your Mac", "The app's parts", FAIL, detail,
-                      "Parts of the app are missing: " + ", ".join(missing) + ". Please send this report to Omri.")
+                      "Parts of the app are missing: " + ", ".join(missing) + ". Please send this report to " + HELPER + ".")
     return Result("app", "Your Mac", "The app's parts", OK, detail)
 
 

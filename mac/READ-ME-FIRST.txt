@@ -142,7 +142,7 @@ and says exactly what to press:
 
 7. If something doesn't work
 ----------------------------
-Click ◈ > "Copy report (to paste in a message)", then paste it into a message to Omri.
+Click ◈ > "Copy report (to paste in a message)", then paste it into a message to whoever gave you G.I.L.
 The report says which Mac you have, what is switched on and what failed — no passwords, keys or
 personal files. ("Show the log folder" shows the same details in more detail.)
 

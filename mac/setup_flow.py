@@ -25,6 +25,7 @@ from pathlib import Path
 from logger import get as _get_log
 
 from . import accounts, checks, launchd, paths, permissions, proc, secrets
+from .helper import HELPER
 
 log = _get_log("mac.setup")
 
@@ -468,19 +469,19 @@ def _step_google(st: dict) -> dict:
     g = _google_files()
     em = str(profile().get("email") or "")
     items = [{"label": "Google permission file", "status": DONE if g["credentials"] else TODO,
-              "detail": "found" if g["credentials"] else "not here yet — Omri sends you a file called gmail_credentials.json"},
+              "detail": "found" if g["credentials"] else "not here yet — " + HELPER + " sends you a file called gmail_credentials.json"},
              {"label": "Gmail", "status": DONE if g["gmail"] else TODO, "detail": "connected" if g["gmail"] else "not connected"},
              {"label": "Google Calendar", "status": DONE if g["calendar"] else TODO, "detail": "connected" if g["calendar"] else "not connected"}]
     acts = []
     if not g["credentials"]:
-        acts.append(_act("google.import_file", "Choose the file Omri sent", True))
+        acts.append(_act("google.import_file", "Choose the file you were sent", True))
     else:
         acts.append(_act("google.gmail", "Connect Gmail", not g["gmail"]))
         acts.append(_act("google.calendar", "Connect Calendar", not g["calendar"]))
     detail = ("G.I.L. can read your unread mail aloud and tell you what is in your calendar. This is optional.\n"
-              "1) Save the file Omri sent (gmail_credentials.json) somewhere, e.g. the Desktop.  2) Press “Choose the file”.  "
+              "1) Save the file you were sent (gmail_credentials.json) somewhere, e.g. the Desktop.  2) Press “Choose the file”.  "
               "3) Press “Connect Gmail”: your browser opens, sign in with " + (em or "your Google account") + " and press Allow. "
-              "If Google says the app isn't verified, press “Advanced” → “Go to … (unsafe)” — it is Omri's own app, and your "
+              "If Google says the app isn't verified, press “Advanced” → “Go to … (unsafe)” — it is G.I.L.'s own Google app, and your "
               "address must have been added to its test list.")
     return {"status": DONE if (g["gmail"] and g["calendar"]) else TODO, "optional": True, "detail": detail, "items": items,
             "actions": acts, "jobs": ["google_gmail", "google_calendar"],
@@ -771,7 +772,7 @@ def _a_voice_heard(yes: bool):
     def fn(p: dict) -> dict:
         _update(voice_ok=yes)
         return _res(True, "Great." if yes else "OK. Raise the Mac's volume, unplug headphones, and press “Make G.I.L. speak” again. "
-                                                 "If it still fails, send the report to Omri.")
+                                                 "If it still fails, send the report to " + HELPER + ".")
     return fn
 
 
@@ -787,7 +788,7 @@ def mic_test(report=lambda m="", p=None: None, seconds: float = 3.0, recorder=No
                 sd.wait()
                 return data.flatten()
     except Exception as exc:
-        return False, f"The microphone part of the app didn't load ({type(exc).__name__}). Send the report to Omri."
+        return False, f"The microphone part of the app didn't load ({type(exc).__name__}). Send the report to {HELPER}."
     report(f"Say something now — I'm listening for {seconds:g} seconds…")
     try:
         data = recorder(seconds)
@@ -879,10 +880,10 @@ def valid_oauth_client(data) -> tuple[bool, str]:
     block = data.get("installed")
     if not isinstance(block, dict):
         if isinstance(data.get("web"), dict):
-            return False, "This file is for a website, not for an app on a computer. Ask Omri for the “desktop app” one."
+            return False, "This file is for a website, not for an app on a computer. Ask " + HELPER + " for the “desktop app” one."
         return False, "That isn't a Google credentials file (it should mention “installed”)."
     if not block.get("client_id") or not block.get("client_secret"):
-        return False, "The file is missing its client id or secret. Ask Omri to send it again."
+        return False, "The file is missing its client id or secret. Ask " + HELPER + " to send it again."
     return True, ""
 
 
@@ -915,7 +916,7 @@ def choose_file(prompt: str) -> str:
 
 
 def _a_google_import_file(p: dict) -> dict:
-    path = p.get("path") or choose_file("Choose the Google credentials file Omri sent you (gmail_credentials.json)")
+    path = p.get("path") or choose_file("Choose the Google credentials file you were sent (gmail_credentials.json)")
     if not path:
         return _res(False, "No file chosen.")
     try:
@@ -941,7 +942,7 @@ def _google_job(which: str):
         ok = mod.authorize()
         if ok:
             return True, "Connected."
-        return False, ("It didn't connect. Make sure you signed in with the Google account Omri added, pressed Allow, and that "
+        return False, ("It didn't connect. Make sure you signed in with the Google account that was added for you, pressed Allow, and that "
                        "the internet works. Then try again.")
     return run
 

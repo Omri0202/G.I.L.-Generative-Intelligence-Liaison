@@ -199,6 +199,7 @@ def install_error_logging(log) -> None:
 
 def run_menu_app(argv: list[str]) -> int:
     from . import native, paths
+    from .helper import HELPER
     env = paths.setup_environment()
     if not single_instance(env["data"]):
         _fatal("G.I.L. is already running.\n\nLook for ◈ in the menu bar at the top of the screen.")
@@ -212,7 +213,7 @@ def run_menu_app(argv: list[str]) -> int:
     rumps = native.get("rumps")
     if rumps is None:
         log.error("rumps is not available")
-        _fatal("A part of the app (the menu-bar library) is missing.\nPlease send the self-check report to Omri.")
+        _fatal("A part of the app (the menu-bar library) is missing.\nPlease send the self-check report to " + HELPER + ".")
         return 1
 
     from . import checks, desktop, overlay, secrets, session as session_mod, setup_flow

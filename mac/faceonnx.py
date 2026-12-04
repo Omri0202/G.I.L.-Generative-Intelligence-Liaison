@@ -23,6 +23,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .helper import HELPER
+
 MODEL_ZIP_URL = "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_s.zip"
 DETECTOR, RECOGNISER = "det_500m.onnx", "w600k_mbf.onnx"
 MIN_BYTES = {DETECTOR: 1_000_000, RECOGNISER: 5_000_000}          # a half-downloaded file is smaller than this
@@ -79,7 +81,7 @@ def download_models(progress=lambda done, total: None, folder: Path | None = Non
             names = {Path(n).name: n for n in z.namelist()}
             for want in MIN_BYTES:
                 if want not in names:
-                    return False, f"The download didn't contain {want}. Try again, or send the report to Omri."
+                    return False, f"The download didn't contain {want}. Try again, or send the report to {HELPER}."
                 with z.open(names[want]) as src, open(folder / (want + ".part"), "wb") as dst:
                     while True:
                         block = src.read(1 << 20)

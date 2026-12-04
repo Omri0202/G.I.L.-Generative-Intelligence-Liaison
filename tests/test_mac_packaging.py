@@ -203,5 +203,24 @@ class TestReadmeForTheUser(unittest.TestCase):
         self.assertLess(max(len(l) for l in self.text.splitlines()), 110)
 
 
+class TestForAnyoneToUse(unittest.TestCase):
+    """The app is for anyone: it asks each person their name, and it never names the person who built it."""
+
+    def texts(self):
+        files = sorted((ROOT / "mac").glob("*.py")) + [ROOT / "mac" / "READ-ME-FIRST.txt", ROOT / "web_chat" / "mac_setup.html"]
+        return [(f.name, f.read_text(encoding="utf-8-sig")) for f in files]
+
+    def test_no_message_names_a_particular_person(self):
+        for name, text in self.texts():
+            self.assertNotRegex(text, r"\bOmri\b", name)
+            self.assertNotRegex(text, r"\bDad\b", name)
+
+    def test_the_help_messages_use_the_one_shared_wording(self):
+        from mac.helper import HELPER
+        self.assertIn("gave you", HELPER)
+        for name in ("app.py", "checks.py", "faceonnx.py", "setup_flow.py"):
+            self.assertIn("HELPER", (ROOT / "mac" / name).read_text(encoding="utf-8"), name)
+
+
 if __name__ == "__main__":
     unittest.main()
