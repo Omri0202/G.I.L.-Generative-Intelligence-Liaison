@@ -195,8 +195,11 @@ class TestReadmeForTheUser(unittest.TestCase):
             self.assertIn(item.lower().replace(" &", " &"), self.low, item)
 
     def test_it_has_no_jargon_a_person_would_stumble_on(self):
+        text = self.low.replace("gil-mac-arm64.zip", "").replace("gil-mac-x86_64.zip", "")      # (the two file names to match)
         for word in ("pyinstaller", "arm64", "x86", "python", "entitlement", "tcc", "api"):
-            self.assertNotIn(word, self.low, word)
+            self.assertNotIn(word, text, word)
+        self.assertIn("gil-mac-arm64.zip", self.low)
+        self.assertIn("gil-mac-x86_64.zip", self.low)
 
     def test_it_is_plain_text_a_mac_can_open(self):
         self.assertNotIn("\r", self.text)

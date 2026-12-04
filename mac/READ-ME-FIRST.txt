@@ -11,7 +11,13 @@ use it. The pictures from the camera stay on your Mac. They are never saved or s
 
 1. Put it in Applications
 -------------------------
-• Open the zip file you were sent (double-click it). You get one thing called "GIL".
+There are two zip files, one for each kind of Mac. Use the one that matches your Mac:
+  Click the Apple menu (top-left) > "About This Mac".
+    It says "Chip: Apple M1" (or M2, M3, M4 ...) ... use  GIL-mac-arm64.zip
+    It says "Processor: Intel ..." ........... use  GIL-mac-x86_64.zip
+  (If you use the wrong one, G.I.L. simply won't open. Nothing is harmed. Try the other one.)
+
+• Open the zip file (double-click it). You get one thing called "GIL".
 • Drag "GIL" into your "Applications" folder (the sidebar of any Finder window).
 
 

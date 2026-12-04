@@ -59,7 +59,7 @@ jobs:
       - name: Hand model
         run: |
           mkdir -p data
-          curl -fL --retry 3 -o data/hand_landmarker.task "$HAND_MODEL_URL"
+          curl -fL --retry 8 --retry-all-errors --retry-delay 10 -o data/hand_landmarker.task "$HAND_MODEL_URL"
           ls -l data/hand_landmarker.task
 
       # The Mac code is tested everywhere with macOS faked; here the same tests run on a real Mac, with the real
@@ -100,7 +100,7 @@ jobs:
           grep -q "Hand model ready" camera-blank.txt
           grep -q "stopped: time" camera-blank.txt
           # (b) MediaPipe's own sample photo of two hands: a hand must actually be found
-          if curl -fL --retry 3 -o hands.jpg https://storage.googleapis.com/mediapipe-assets/woman_hands.jpg; then
+          if curl -fL --retry 8 --retry-all-errors --retry-delay 10 -o hands.jpg https://storage.googleapis.com/mediapipe-assets/woman_hands.jpg; then
             "$APP" --camera-worker --source hands.jpg --max-seconds 45 | tee camera-hands.txt
             grep -E "hands_seen=[1-9]" camera-hands.txt
           else
