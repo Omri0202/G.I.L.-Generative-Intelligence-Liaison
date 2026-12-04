@@ -32,8 +32,9 @@ def _capture_b64(max_w: int = 0) -> str | None:
         import vision_model
         max_w = vision_model.SEND_WIDTH
     try:
-        from PIL import ImageGrab, Image
-        img = ImageGrab.grab()
+        from PIL import Image
+        from gilplat import grab_screen
+        img = grab_screen()
         if img.width > max_w:
             img = img.resize((max_w, int(img.height * max_w / img.width)),
                              Image.LANCZOS)

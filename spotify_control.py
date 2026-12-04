@@ -76,6 +76,12 @@ def _find_spotify_exe() -> Path | None:
 
 def _launch_spotify_silent() -> bool:
     """Start the Spotify desktop app minimized. Returns True if launched."""
+    from gilplat import IS_MAC
+    if IS_MAC:
+        from mac import proc
+        ok = proc.run([proc.OPEN, "-g", "-a", "Spotify"], 15)[0] == 0     # -g: don't steal the focus
+        print(f"[G.I.L. SPOTIFY] {'Launched' if ok else 'Could not launch'} Spotify.")
+        return ok
     path = _find_spotify_exe()
     if not path:
         print("[G.I.L. SPOTIFY] Spotify.exe not found — launching via URI scheme.")

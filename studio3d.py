@@ -70,13 +70,28 @@ def _ensure_threejs() -> dict:
             r = requests.get(cdn_url, timeout=30)
             r.raise_for_status()
             local.write_bytes(r.content)
-        urls[filename] = f"file:///{str(local).replace(chr(92), '/')}"
+        urls[filename] = _file_url(local)
     return urls
+
+
+def _file_url(path) -> str:
+    """A file:// address for a local file. Windows keeps its long-standing shape (file:///C:/…);
+    a Mac path already starts with a slash, so it uses the standard form."""
+    if sys.platform == "darwin":
+        return Path(path).resolve().as_uri()
+    return f"file:///{str(path).replace(chr(92), '/')}"
 
 
 def _open_app_window(html_path: str, title: str = "G.I.L. 3D Studio") -> None:
     """Open the 3D HTML in a frameless native window (pywebview) — no browser chrome."""
-    file_url = f"file:///{str(html_path).replace(chr(92), '/')}"
+    file_url = _file_url(html_path)
+
+    if sys.platform == "darwin":
+        # No pywebview runner / Edge on a Mac: the page opens in the default browser.
+        from gilplat import open_path
+        if not open_path(html_path):
+            webbrowser.open(file_url)
+        return
 
     # Try pywebview via subprocess runner (keeps GIL's main thread free)
     try:

@@ -134,6 +134,11 @@ def infer_dimensions(prompt: str) -> tuple[int, int]:
 def open_image(path: Path) -> None:
     """Open the saved image in the default Windows viewer."""
     import os, ctypes
+    from gilplat import IS_MAC
+    if IS_MAC:
+        from mac import desktop
+        desktop.open_path(str(path))
+        return
     try:
         ret = ctypes.windll.shell32.ShellExecuteW(None, "open", str(path), None, None, 1)
         if ret <= 32:

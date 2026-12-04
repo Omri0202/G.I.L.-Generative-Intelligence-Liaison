@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 
 from logger import get as _get_log
@@ -28,6 +29,9 @@ log = _get_log("tailscale")
 
 DOWNLOAD_URL = "https://tailscale.com/download/windows"
 PHONE_URL = "https://play.google.com/store/apps/details?id=com.tailscale.ipn"
+if sys.platform == "darwin":
+    DOWNLOAD_URL = "https://tailscale.com/download/mac"
+    PHONE_URL = "https://tailscale.com/download"          # the phone may be an iPhone or an Android
 _ENABLE_URL = re.compile(r"https://login\.tailscale\.com/\S+")
 _cache: dict = {"at": 0.0, "status": None}
 
@@ -36,7 +40,9 @@ def _exe() -> str:
     for path in (shutil.which("tailscale"),
                  os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"),
                               "Tailscale", "tailscale.exe"),
-                 r"C:\Program Files (x86)\Tailscale\tailscale.exe"):
+                 r"C:\Program Files (x86)\Tailscale\tailscale.exe",
+                 "/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/opt/homebrew/bin/tailscale",
+                 "/usr/local/bin/tailscale"):
         if path and os.path.isfile(path):
             return path
     return ""

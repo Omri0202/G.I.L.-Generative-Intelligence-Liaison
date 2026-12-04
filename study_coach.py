@@ -299,7 +299,12 @@ def build_course(exam: str, background: str = "") -> tuple[str, "Path | None"]:
         saved = _OUT_DIR / f"{slug}_course.html"
         saved.write_text(injected, encoding="utf-8")
         try:
-            os.startfile(str(saved))
+            from gilplat import IS_MAC, open_path
+            if IS_MAC:
+                if not open_path(saved):
+                    raise OSError("could not open")
+            else:
+                os.startfile(str(saved))
         except Exception:
             import webbrowser
             webbrowser.open(saved.as_uri())

@@ -100,7 +100,11 @@ def edit(instruction: str) -> tuple[str, Path | None]:
         except Exception:
             pass
     try:
-        os.startfile(str(index))
+        from gilplat import IS_MAC, open_path
+        if IS_MAC:
+            open_path(index)
+        else:
+            os.startfile(str(index))
     except Exception:
         pass
     return (f"Updated — '{folder.name.replace('_', ' ')}' reloaded with the change.",

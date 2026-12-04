@@ -546,7 +546,10 @@ def _handoff(page, state: str, why: str, history: list[str]) -> dict:
 
 
 def _raise(title: str) -> None:
-    """Bring the browser window forward (Windows), found by its title."""
+    """Bring the browser window forward (Windows), found by its title. (On a Mac page.bring_to_front() already did it.)"""
+    from gilplat import IS_MAC
+    if IS_MAC:
+        return
     import ctypes
     from ctypes import wintypes
     user32 = ctypes.windll.user32

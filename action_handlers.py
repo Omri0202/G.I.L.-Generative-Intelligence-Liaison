@@ -153,6 +153,14 @@ def handle_prompt_project(target: str) -> None:
         return
 
     dir_str  = str(project_dir)
+    import sys as _sys
+    if _sys.platform == "darwin":
+        import shlex
+        from mac import desktop
+        mac_cmd = f"echo {shlex.quote(prompt)} | claude -p --continue --dangerously-skip-permissions"
+        ok = desktop.open_terminal(mac_cmd, cwd=dir_str)
+        print(f"[G.I.L. PROJECT] {'Opened' if ok else 'Could not open'} '{project_dir.name}' with Claude Code.")
+        return
     cmd_body = f'cd /d "{dir_str}" && echo {prompt} | claude -p --continue --dangerously-skip-permissions'
 
     for launcher in [

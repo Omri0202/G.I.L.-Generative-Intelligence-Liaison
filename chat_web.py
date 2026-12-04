@@ -1264,8 +1264,11 @@ class WebChat:
     def _rpc_open_path(self, p=""):
         try:
             import os
+            from gilplat import IS_MAC, open_path
             if str(p).startswith("http"):
                 import webbrowser; webbrowser.open(p)
+            elif IS_MAC:
+                open_path(str(p).strip())
             else:
                 os.startfile(str(p).strip())
         except Exception:

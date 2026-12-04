@@ -46,8 +46,9 @@ _last_look   = 0.0
 def _capture() -> bytes | None:
     """Capture current screen as compressed JPEG bytes."""
     try:
-        from PIL import ImageGrab, Image
-        img = ImageGrab.grab()
+        from PIL import Image
+        from gilplat import grab_screen
+        img = grab_screen()
         # Downscale so it fits in the vision model context (max 1280px wide)
         w, h = img.size
         if w > 1280:

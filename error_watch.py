@@ -68,6 +68,10 @@ class ErrorWatcher:
             ctx = ""
         title = ""
         try:
+            from gilplat import IS_MAC
+            if IS_MAC:
+                from mac import desktop
+                return desktop.foreground_title().lower(), ctx.lower()
             import ctypes
             h = ctypes.windll.user32.GetForegroundWindow()
             buf = ctypes.create_unicode_buffer(512)

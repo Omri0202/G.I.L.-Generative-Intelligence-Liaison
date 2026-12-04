@@ -427,3 +427,73 @@ def any_window_title_has(words) -> bool:
         if 3 < len(t) < 120 and any(w in low for w in words):
             return True
     return False
+
+
+def foreground_window() -> tuple:
+    """((left, top, right, bottom), title) of the front window in screen points, or (None, "") when it can't be found."""
+    q, appkit = native.get("Quartz"), native.get("AppKit")
+    if q is None or appkit is None:
+        return None, ""
+    try:
+        pid = int(appkit.NSWorkspace.sharedWorkspace().frontmostApplication().processIdentifier())
+        for w in q.CGWindowListCopyWindowInfo(q.kCGWindowListOptionOnScreenOnly | q.kCGWindowListExcludeDesktopElements,
+                                              q.kCGNullWindowID) or []:
+            if int(w.get("kCGWindowOwnerPID", -1)) == pid and int(w.get("kCGWindowLayer", 1)) == 0:
+                b = w.get("kCGWindowBounds") or {}
+                box = (int(b["X"]), int(b["Y"]), int(b["X"] + b["Width"]), int(b["Y"] + b["Height"]))
+                if box[2] - box[0] < 80 or box[3] - box[1] < 80:
+                    return None, str(w.get("kCGWindowName") or "")
+                return box, str(w.get("kCGWindowName") or "")
+    except Exception:
+        pass
+    return None, ""
+
+
+NEEDS_SCREEN = ("I can't see the screen yet. Allow “{host}” in System Settings → Privacy & Security → Screen Recording, "
+                "then quit and reopen G.I.L. and ask again.")
+
+
+def grab(bbox=None):
+    """A PIL picture of the screen, or of bbox = (left, top, right, bottom) in points. Raises OSError with a plain
+    sentence when the Mac won't allow it (the first time, this is also what makes macOS ask)."""
+    import tempfile
+    from PIL import Image
+    if permissions.screen_recording_status() == permissions.DENIED:
+        try:
+            permissions.request_screen_recording()
+        except Exception:
+            pass
+        raise OSError(NEEDS_SCREEN.format(host=permissions.host_name()))
+    fd, path = tempfile.mkstemp(prefix="gil_screen_", suffix=".png")
+    os.close(fd)
+    try:
+        if not capture_screen(path):
+            raise OSError("The Mac wouldn't take a picture of the screen.")
+        img = Image.open(path)
+        img.load()
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    img = img.convert("RGB")
+    if bbox:
+        width_pts = system_screen_size()[0] or img.width
+        k = img.width / width_pts                                    # a Retina screen has 2 pixels per point
+        l, t, r, b = (int(v * k) for v in bbox)
+        img = img.crop((max(0, l), max(0, t), min(img.width, r), min(img.height, b)))
+    return img
+
+
+IOREG = "/usr/sbin/ioreg"
+_IDLE = re.compile(r'"HIDIdleTime"\s*=\s*(\d+)')
+
+
+def idle_seconds() -> float:
+    """Seconds since the last key or mouse movement anywhere on this Mac (0 if it can't be read)."""
+    rc, out, _ = proc.run([IOREG, "-c", "IOHIDSystem", "-d", "4"], 5)
+    if rc == 0:
+        m = _IDLE.search(out)
+        if m:
+            return int(m.group(1)) / 1e9
+    return 0.0

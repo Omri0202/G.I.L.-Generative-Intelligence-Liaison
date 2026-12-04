@@ -120,21 +120,28 @@ def input_monitoring_status() -> str:
         return UNKNOWN
 
 
+#: the answer the last time the person pressed "Ask for access" — asking is the only way to find out, so it is remembered
+_automation = {"state": NOT_ASKED}
+
+
 def automation_status(target: str = "System Events") -> str:
     """Whether this app may control `target`. Asking is the only way to find out, and macOS shows its own
     'wants to control …' box the first time — so this is only called when the person pressed the button."""
     rc, _, err = proc.osascript(f'tell application "{target}" to get name', 12)
     if rc == 0:
-        return GRANTED
-    if "-1743" in err or "not allowed" in err.lower():
-        return DENIED
-    return UNKNOWN
+        state = GRANTED
+    elif "-1743" in err or "not allowed" in err.lower():
+        state = DENIED
+    else:
+        state = UNKNOWN
+    _automation["state"] = state
+    return state
 
 
 def status(kind: str) -> str:
     return {"camera": camera_status, "microphone": microphone_status,
             "accessibility": accessibility_status, "screen": screen_recording_status,
-            "input": input_monitoring_status}.get(kind, lambda: UNKNOWN)()
+            "input": input_monitoring_status, "automation": lambda: _automation["state"]}.get(kind, lambda: UNKNOWN)()
 
 
 # ── making macOS ask ──────────────────────────────────────────────────────────

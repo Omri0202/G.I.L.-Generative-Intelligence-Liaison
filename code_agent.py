@@ -1172,8 +1172,9 @@ def _run_timeout() -> float:
 def _t_run(cmd: str) -> str:
     limit = _run_timeout()
     try:
+        from gilplat import shell_argv
         p = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
+            shell_argv(cmd),
             capture_output=True, text=True, timeout=limit,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         out = ((p.stdout or "") + (p.stderr or "")).strip()
@@ -2007,6 +2008,10 @@ def _playbook_block(task: str) -> str:
     return block
 
 
+from gilplat import IS_MAC as _IS_MAC
+if _IS_MAC:        # the same agent, told the truth about the computer it is on
+    _SYSTEM = (_SYSTEM.replace("Windows 11 (PowerShell)", "macOS (zsh)").replace("PowerShell command", "zsh command"))
+
 # ── Planner — turn a task into a short, ordered, executable work plan ───────────
 _PLAN_SYSTEM = """\
 You are the PLANNER for G.I.L.'s coding agent. Given a task, produce a SHORT,
@@ -2028,6 +2033,9 @@ What a GOOD plan looks like:
   change, then VERIFIES it with pytest / py_compile.
 - Never invent filenames — refer to areas/patterns; the agent finds real names.
 Return ONLY the JSON object, nothing else."""
+if _IS_MAC:
+    _PLAN_SYSTEM = _PLAN_SYSTEM.replace("run (PowerShell)", "run (zsh)")
+
 
 
 def _make_plan(task: str, mode: str) -> list[str]:
@@ -2946,7 +2954,7 @@ def run_agent(eng, task: str, hints: list[str] | None = None) -> None:
                     messages.append({"role": "user", "content": f"RESULT:\n{result}"})
                     continue
                 needs_approval = not _is_free_command(cmd)
-                desc = f"```powershell\n{cmd}\n```"
+                desc = f"```{'zsh' if _IS_MAC else 'powershell'}\n{cmd}\n```"
             elif tool == "edit_file":
                 needs_approval = True
                 appr_file = str(args.get("path", "?"))

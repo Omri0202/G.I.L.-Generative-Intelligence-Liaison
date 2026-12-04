@@ -345,6 +345,12 @@ def _sanitize(text: str) -> str:
     return slug[:40] or "website"
 
 def _open_file(path: Path) -> None:
+    from gilplat import IS_MAC
+    if IS_MAC:
+        from mac import desktop
+        if not desktop.open_path(str(path)):
+            webbrowser.open(path.as_uri())
+        return
     import ctypes
     ret = ctypes.windll.shell32.ShellExecuteW(None, "open", str(path), None, None, 1)
     if ret <= 32:

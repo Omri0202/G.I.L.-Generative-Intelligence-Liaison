@@ -64,6 +64,10 @@ def foreground_window() -> tuple:
     Uses DWM's extended frame bounds rather than GetWindowRect: the latter
     includes the invisible resize border Windows pads around a window, which
     would crop in slivers of whatever is behind it."""
+    from gilplat import IS_MAC
+    if IS_MAC:
+        from mac import desktop
+        return desktop.foreground_window()
     try:
         import ctypes
         from ctypes import wintypes
@@ -103,7 +107,8 @@ def capture(max_w: int = 1600, region=None, whole_screen: bool = False) -> dict:
     token-budgeted payload for the model; `preview_b64`/`path` stay crisp for
     the chat thumbnail."""
     try:
-        from PIL import ImageGrab, Image
+        from PIL import Image
+        from gilplat import grab_screen
     except Exception:
         return {"ok": False, "error": "Pillow isn't available, so I can't capture the screen."}
     try:
@@ -116,9 +121,9 @@ def capture(max_w: int = 1600, region=None, whole_screen: bool = False) -> dict:
             bbox, title = foreground_window()
             if bbox:
                 scope = "window"
-        img = ImageGrab.grab(bbox=bbox) if bbox else ImageGrab.grab()
+        img = grab_screen(bbox)
         if img.width < 40 or img.height < 40:     # bad bbox → fall back
-            img, scope, bbox = ImageGrab.grab(), "screen", None
+            img, scope, bbox = grab_screen(), "screen", None
         full_w, full_h = img.size
 
         def _jpeg(im, width, quality):

@@ -820,10 +820,12 @@ class ConversationEngine:
             log.debug("not addressed by wake word — ignored: %r", text[:60])
             return
 
-        # 3D shape visualizer
+        # 3D shape visualizer (the Tk viewer is Windows-only; a Mac gets the 3D studio page instead)
         try:
-            from viewer3d import detect_shape
-            shape = detect_shape(text)
+            shape = None
+            if not IS_MAC:
+                from viewer3d import detect_shape
+                shape = detect_shape(text)
             if shape and any(t in lower for t in {
                 "show", "draw", "display", "visualize", "what does",
                 "what is", "model", "3d", "explain",

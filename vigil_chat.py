@@ -317,6 +317,9 @@ def idle_seconds() -> float:
     in the cloud, as the PC last told it, and counting since (PC off: away)."""
     if CLOUD:
         return _agent["idle"] + (time.time() - _agent["at"])
+    if sys.platform == "darwin":
+        from mac import desktop
+        return desktop.idle_seconds()
     try:
         user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
         user32.GetLastInputInfo.argtypes = [ctypes.POINTER(_LASTINPUTINFO)]
@@ -2462,6 +2465,11 @@ def open_window() -> bool:
 def launch_app(address: str) -> bool:
     """The chat as its own app window (Edge or Chrome --app, its own profile)."""
     import subprocess
+    if sys.platform == "darwin":
+        from mac import window as _mac_window
+        if _mac_window.launch_window(address, PROFILE, size=(480, 860)) is not None:
+            return True
+        return _mac_window.open_in_default_browser(address)
     for exe in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
                 r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
                 r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -2485,6 +2493,8 @@ _WNDENUMPROC = (ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM
 
 def _find_window() -> int:
     """The open Vigil window, found by its title; 0 if there isn't one."""
+    if sys.platform == "darwin":
+        return 0                  # a Mac has no window titles to search; window_open() (the page is connected) says it
     user32 = ctypes.windll.user32
     found: list[int] = []
 
@@ -2557,6 +2567,15 @@ def _claim_host() -> bool:
     global _mutex
     if _mutex:
         return True
+    if sys.platform == "darwin":                         # one G.I.L. at a time: a lock file the Mac releases if we crash
+        import fcntl
+        try:
+            handle = open(_gil_data() / "vigil_host.lock", "w")
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+        _mutex = handle
+        return True
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.CreateMutexW.restype = wintypes.HANDLE
     k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
@@ -2574,6 +2593,8 @@ def _register_protocol() -> None:
     """gil-vigil:open — what a notification click opens: this chat's window,
     brought forward, instead of a browser tab."""
     global _protocol_ok
+    if sys.platform == "darwin":
+        return                                           # a notification click on a Mac opens G.I.L. itself
     try:
         import winreg
         if getattr(sys, "frozen", False):
@@ -2666,5 +2687,8 @@ def stop_hosting() -> None:
         _httpd.server_close()
     _httpd, _port, _role = None, 0, ""
     if _mutex:
-        ctypes.windll.kernel32.CloseHandle(wintypes.HANDLE(_mutex))
+        if sys.platform == "darwin":
+            _mutex.close()
+        else:
+            ctypes.windll.kernel32.CloseHandle(wintypes.HANDLE(_mutex))
         _mutex = None

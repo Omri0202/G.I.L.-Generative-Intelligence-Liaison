@@ -38,6 +38,16 @@ _BLOCKED = (
     "takeown /f c:",
 )
 
+from gilplat import IS_MAC as _IS_MAC
+if _IS_MAC:        # what is destructive on a Mac (these are only ever added, never removed)
+    _BLOCKED += (
+        "sudo ", "rm -rf $home", "rm -fr $home", "rm -rf /users", "rm -rf /system", "rm -rf /library", "rm -rf /applications",
+        "rm -rf .", "rm -r /", "diskutil erase", "diskutil partition", "diskutil secure", "diskutil apfs delete",
+        "csrutil", "nvram", "tmutil delete", "tmutil disable", "spctl --master-disable", "launchctl unload",
+        "defaults delete", "security delete", "find / -delete", "srm ", "kextunload", "reboot", "halt ", "chmod -r 000",
+        "chown -r", "> /dev/", "mv ~ ", "mv $home",
+    )
+
 _ANALYZE_SYSTEM = """\
 You are G.I.L., a senior Windows engineer. The user hit an error. Diagnose it
 and produce a fix. Return ONE JSON object, nothing else:
@@ -56,6 +66,13 @@ Rules:
 - NEVER: formatting drives, deleting user data, registry-wide changes,
   disabling security. If the only fix is destructive, use "manual".
 - Windows 11, PowerShell available. Python is "python" (pip via "python -m pip")."""
+
+if _IS_MAC:
+    _ANALYZE_SYSTEM = (_ANALYZE_SYSTEM.replace("senior Windows engineer", "senior macOS engineer")
+                       .replace("PowerShell/cmd", "zsh").replace("restarting a service", "restarting an app")
+                       .replace("registry-wide changes", "system-wide changes")
+                       .replace('- Windows 11, PowerShell available. Python is "python" (pip via "python -m pip").',
+                                '- macOS, zsh available. Python is "python3" (pip via "python3 -m pip"). Never use sudo.'))
 
 
 def _keys() -> list[str]:
@@ -134,8 +151,9 @@ def execute(commands: list[str]) -> list[tuple[str, bool, str]]:
             continue
         aid = activity.start("code", f"Running: {cmd[:60]}") if activity else None
         try:
+            from gilplat import shell_argv
             p = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
+                shell_argv(cmd),
                 capture_output=True, text=True, timeout=180,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             out = ((p.stdout or "") + (p.stderr or "")).strip()

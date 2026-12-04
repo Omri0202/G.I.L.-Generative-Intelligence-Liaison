@@ -60,7 +60,8 @@ def capture_frame(camera_index: int = 0) -> bytes | None:
     except ImportError:
         return None
 
-    cap = cv2.VideoCapture(camera_index, cv2.CAP_DSHOW)
+    from gilplat import IS_MAC
+    cap = cv2.VideoCapture(camera_index) if IS_MAC else cv2.VideoCapture(camera_index, cv2.CAP_DSHOW)
     if not cap.isOpened():
         cap = cv2.VideoCapture(camera_index)
     if not cap.isOpened():
@@ -314,3 +315,9 @@ class CameraWindow:
                 f.unlink(missing_ok=True)
             except Exception:
                 pass
+
+
+# On a Mac the "camera window" is the Mac camera process (mac/camera_window.py): same methods, no Tk/Windows calls.
+from gilplat import IS_MAC as _IS_MAC
+if _IS_MAC:
+    from mac.camera_window import CameraWindow          # noqa: F401,E402  (replaces the class above)

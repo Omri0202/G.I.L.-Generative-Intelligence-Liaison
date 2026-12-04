@@ -7,7 +7,7 @@ tracker can never take GIL down with it.
 """
 
 from __future__ import annotations
-from gilplat import data_dir as _gil_data
+from gilplat import data_dir as _gil_data, IS_MAC
 
 import subprocess
 import sys
@@ -26,7 +26,26 @@ TUTORIAL_FLAG = _gil_data() / "spatial_tutorial_done"
 _proc: subprocess.Popen | None = None
 
 
+# On a Mac the floating-windows workspace is not available (it moves Windows windows around).
+# What a Mac does have is the hand camera — the same hand gestures, run by the menu-bar app —
+# so /hands turns that on and off, and the workspace commands say plainly what is different.
+MAC_NO_WORKSPACE = ("The floating **Spatial Workspace** only exists on Windows for now. "
+                    "On this Mac you have hand gestures instead: say `/hands` to turn the hand camera "
+                    "on or off, and use **Choose what each gesture does…** in the ◈ menu to pick "
+                    "what each hand sign does.")
+
+
+def _mac_gestures():
+    import gesture_service
+    return gesture_service.get()
+
+
 def is_running() -> bool:
+    if IS_MAC:
+        try:
+            return bool(_mac_gestures().is_on())
+        except Exception:
+            return False
     return _proc is not None and _proc.poll() is None
 
 
@@ -37,6 +56,13 @@ def first_time() -> bool:
 def start() -> tuple[bool, str]:
     """Launch the overlay. Returns (ok, message for the user)."""
     global _proc
+    if IS_MAC:
+        try:
+            text = _mac_gestures().start()
+        except Exception as exc:
+            log.error("hand camera start failed", exc_info=True)
+            return False, f"I couldn't turn the hand camera on: {exc}"
+        return True, "**Hand gestures on.** ✋ " + str(text or "")
     if is_running():
         return True, "Spatial control is already on."
     if not SCRIPT.is_file():
@@ -68,6 +94,13 @@ def start() -> tuple[bool, str]:
 
 def stop() -> tuple[bool, str]:
     global _proc
+    if IS_MAC:
+        try:
+            text = _mac_gestures().stop()
+        except Exception as exc:
+            log.error("hand camera stop failed", exc_info=True)
+            return False, f"I couldn't turn the hand camera off: {exc}"
+        return True, "**Hand gestures off.** The camera is released. " + str(text or "")
     if not is_running():
         return True, "Spatial control is already off."
     try:
@@ -97,6 +130,8 @@ def workspace_running() -> bool:
 def open_workspace(hands: bool = True) -> tuple[bool, str]:
     """Lift the open windows into the Spatial Workspace."""
     global _ws
+    if IS_MAC:
+        return False, MAC_NO_WORKSPACE
     if workspace_running():
         return True, "The workspace is already open."
     if not WORKSPACE.is_file():
@@ -115,6 +150,8 @@ def open_workspace(hands: bool = True) -> tuple[bool, str]:
 
 def scan_hands() -> tuple[bool, str]:
     """Learn the user's skin tone so the rendered hands are theirs."""
+    if IS_MAC:
+        return False, MAC_NO_WORKSPACE
     script = ROOT / "spatial_scan.py"
     if not script.is_file():
         return False, "The hand scanner is missing from this install."
@@ -129,6 +166,8 @@ def scan_hands() -> tuple[bool, str]:
 
 def close_workspace() -> tuple[bool, str]:
     global _ws
+    if IS_MAC:
+        return True, "There is no floating workspace on a Mac, so there is nothing to close."
     if not workspace_running():
         return True, "The workspace isn't open."
     try:

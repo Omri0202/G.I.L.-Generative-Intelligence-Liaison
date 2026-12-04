@@ -64,3 +64,33 @@ def user_name() -> str:
     except Exception:
         pass
     return "there" if IS_MAC else "Omri"
+
+
+def grab_screen(bbox=None):
+    """A picture (PIL image) of the screen, or of `bbox` = (left, top, right, bottom). Windows: PIL's ImageGrab, as always."""
+    if IS_MAC:
+        from mac import desktop
+        return desktop.grab(bbox)
+    from PIL import ImageGrab
+    return ImageGrab.grab(bbox=bbox) if bbox else ImageGrab.grab()
+
+
+def shell_argv(command: str) -> list:
+    """The argument list that runs one shell command line: PowerShell on Windows (as always), a zsh login shell on a Mac
+    (a login shell, so the person's own PATH — Homebrew, Python — is there, which a Dock-launched app doesn't have)."""
+    if IS_MAC:
+        return ["/bin/zsh", "-lc", command]
+    return ["powershell", "-NoProfile", "-NonInteractive", "-Command", command]
+
+
+def open_path(path) -> bool:
+    """Open a file or folder with whatever the computer uses for it: os.startfile on Windows (as always), `open` on a Mac."""
+    if IS_MAC:
+        from mac import desktop
+        return desktop.open_path(str(path))
+    import os
+    try:
+        os.startfile(str(path))
+        return True
+    except OSError:
+        return False
