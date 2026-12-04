@@ -22,9 +22,12 @@ import threading
 from pathlib import Path
 from urllib.parse import urlparse
 
+import gilplat
+
 ROOT        = Path(__file__).parent
-PREFS_FILE  = ROOT / "data" / "gesture_prefs.json"
-LEGACY_FILE = ROOT / "data" / "gesture_config.json"
+DATA_DIR    = gilplat.data_dir()          # Windows: data/ beside the code. Mac: ~/Library/Application Support/G.I.L.
+PREFS_FILE  = DATA_DIR / "gesture_prefs.json"
+LEGACY_FILE = DATA_DIR / "gesture_config.json"
 
 # ── The gestures G.I.L. recognises (fixed — chosen by us, not the user) ───────
 
@@ -94,7 +97,7 @@ CHECK_POSES = [
 
 # ── What a gesture can do ─────────────────────────────────────────────────────
 
-QUICK = [
+_QUICK_ALL = [
     {"id": "volume_up",    "label": "Volume up",          "group": "Sound",   "icon": "🔊"},
     {"id": "volume_down",  "label": "Volume down",        "group": "Sound",   "icon": "🔉"},
     {"id": "mute_toggle",  "label": "Mute / unmute",      "group": "Sound",   "icon": "🔇"},
@@ -109,6 +112,18 @@ QUICK = [
     {"id": "announce",     "label": "G.I.L. says it's listening", "group": "G.I.L.", "icon": "📣"},
     {"id": "gestures_off", "label": "Turn gestures off",  "group": "G.I.L.",  "icon": "⏻"},
 ]
+
+#: Quick actions with no Mac equivalent: Do not disturb is a G.I.L. mode on Windows, the chat
+#: and the spoken "I'm listening" belong to the full Windows app.
+MAC_UNAVAILABLE = {"dnd_toggle", "open_chat", "announce"}
+
+
+def quick_for(mac: bool) -> list:
+    """The quick actions this OS can really do."""
+    return [q for q in _QUICK_ALL if not (mac and q["id"] in MAC_UNAVAILABLE)]
+
+
+QUICK = quick_for(gilplat.IS_MAC)
 QUICK_BY_ID = {q["id"]: q for q in QUICK}
 
 #: One-tap websites. "google" = signed in through the browser profile's Google account.
@@ -128,7 +143,7 @@ SITES = [
 ]
 
 #: One-tap apps — names G.I.L.'s app launcher already resolves.
-APPS = [
+_APPS_WIN = [
     {"name": "WhatsApp",      "target": "whatsapp", "icon": "💬"},
     {"name": "Spotify",       "target": "spotify",  "icon": "🎧"},
     {"name": "Discord",       "target": "discord",  "icon": "🎮"},
@@ -137,11 +152,22 @@ APPS = [
     {"name": "Notepad",       "target": "notepad",  "icon": "📝"},
     {"name": "Calculator",    "target": "calc",     "icon": "🧮"},
 ]
+#: …and on a Mac, where the target is the app's name as Finder shows it (`open -a`).
+_APPS_MAC = [
+    {"name": "WhatsApp",      "target": "WhatsApp",            "icon": "💬"},
+    {"name": "Spotify",       "target": "Spotify",             "icon": "🎧"},
+    {"name": "Discord",       "target": "Discord",             "icon": "🎮"},
+    {"name": "VS Code",       "target": "Visual Studio Code",  "icon": "🧑‍💻"},
+    {"name": "Finder",        "target": "Finder",              "icon": "🗂️"},
+    {"name": "Notes",         "target": "Notes",               "icon": "📝"},
+    {"name": "Calculator",    "target": "Calculator",          "icon": "🧮"},
+]
+APPS = _APPS_MAC if gilplat.IS_MAC else _APPS_WIN
 
 #: How long a gesture must be held before it fires.
 HOLD_CHOICES = {"quick": 0.7, "normal": 1.0, "careful": 1.6}
 
-DEFAULT_BINDINGS = {
+_DEFAULT_BINDINGS_WIN = {
     "thumbs_up":   {"type": "builtin", "action": "volume_up",   "label": "Volume up"},
     "thumbs_down": {"type": "builtin", "action": "volume_down", "label": "Volume down"},
     "open_hand":   {"type": "builtin", "action": "play_pause",  "label": "Play / pause"},
@@ -151,6 +177,18 @@ DEFAULT_BINDINGS = {
     "rock_on":     {"type": "builtin", "action": "dnd_toggle",  "label": "Do not disturb"},
     "call_me":     {"type": "builtin", "action": "prev_track",  "label": "Previous track"},
 }
+
+
+def default_bindings_for(mac: bool) -> dict:
+    """What each gesture does until the user chooses. On a Mac "Rock on" can't be Do not
+    disturb, so it shows the desktop instead."""
+    out = {gid: dict(b) for gid, b in _DEFAULT_BINDINGS_WIN.items()}
+    if mac:
+        out["rock_on"] = {"type": "builtin", "action": "show_desktop", "label": "Show desktop"}
+    return out
+
+
+DEFAULT_BINDINGS = default_bindings_for(gilplat.IS_MAC)
 
 DEFAULT_PREFS = {
     "startup":    "ask",       # ask | on | off — what G.I.L. does when it starts
@@ -167,6 +205,7 @@ _SCHEME   = re.compile(r"^([a-z][a-z0-9+.\-]*):", re.I)
 _DOMAIN   = re.compile(r"^(?:[a-z0-9\-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#].*)?$", re.I)
 _PATH     = re.compile(r"^(?:[a-z]:[\\/]|\\\\)", re.I)
 _BLOCKED  = {"javascript", "data", "vbscript", "file", "blob", "about", "ms-msdt", "search-ms"}
+_POSIX_PATH = re.compile(r"^(?:/|~/)")                 # /Applications/Foo.app on a Mac
 _SHELL_BAD = set('&|<>^`%"\r\n;')
 
 _NICE_HOSTS = {
@@ -240,7 +279,7 @@ def parse_target(text: str) -> dict:
 
     if any(c in _SHELL_BAD for c in raw):
         raise BindingError("App names can't contain & | < > ^ % or quotes.")
-    if _PATH.match(raw):
+    if _PATH.match(raw) or _POSIX_PATH.match(raw):
         return {"type": "open_app", "target": raw, "label": Path(raw).stem or raw}
     return {"type": "open_app", "target": raw, "label": raw[:30].title() if raw.islower() else raw[:30]}
 

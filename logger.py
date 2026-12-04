@@ -22,7 +22,10 @@ import logging.handlers
 import sys
 from pathlib import Path
 
-_LOG_PATH  = Path(__file__).parent / "data" / "gil.log"
+import gilplat
+
+# Windows: data/gil.log beside the code. The Mac app points GIL_LOG_DIR at ~/Library/Logs/G.I.L.
+_LOG_PATH  = gilplat.log_dir() / "gil.log"
 _LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 _FMT = logging.Formatter(

@@ -30,6 +30,7 @@ from datetime import datetime
 from pathlib import Path
 
 import gesture_catalog
+import gesture_platform
 import gesture_scan
 
 GESTURE_FILE        = Path(tempfile.gettempdir()) / "gil_gesture_state.json"
@@ -115,9 +116,13 @@ class GestureWatcher:
 
         self._muted = False
 
-        user32         = ctypes.windll.user32
-        self._screen_w = user32.GetSystemMetrics(0)
-        self._screen_h = user32.GetSystemMetrics(1)
+        plat = gesture_platform.backend()
+        if plat is not None:                     # a Mac: screen size in points (what pointer events use)
+            self._screen_w, self._screen_h = plat.screen_size()
+        else:
+            user32         = ctypes.windll.user32
+            self._screen_w = user32.GetSystemMetrics(0)
+            self._screen_h = user32.GetSystemMetrics(1)
 
     # ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -193,8 +198,12 @@ class GestureWatcher:
         self._scan.reset()
         if self._pinch_held:
             try:
-                import pyautogui
-                pyautogui.mouseUp()
+                plat = gesture_platform.backend()
+                if plat is not None:
+                    plat.pointer().mouseUp()
+                else:
+                    import pyautogui
+                    pyautogui.mouseUp()
             except Exception:
                 pass
             self._pinch_held = False
@@ -241,12 +250,16 @@ class GestureWatcher:
         print("[G.I.L. GESTURE] Left cursor mode: " + why)
 
     def _loop(self):
-        try:
-            import pyautogui
-            pyautogui.FAILSAFE = False
-            pyautogui.PAUSE    = 0.0
-        except ImportError:
-            pyautogui = None
+        plat = gesture_platform.backend()
+        if plat is not None:                     # a Mac: the same calls, made through Quartz
+            pyautogui = plat.pointer()
+        else:
+            try:
+                import pyautogui
+                pyautogui.FAILSAFE = False
+                pyautogui.PAUSE    = 0.0
+            except ImportError:
+                pyautogui = None
 
         while self._running:
             time.sleep(0.033)
@@ -369,6 +382,8 @@ class GestureWatcher:
                         self._pinch_held   = False
                         self._pinch_breaks = 0
                         self._drag_moved   = 0.0
+                        self._in_pinch        = False     # the drag is over: a click must not follow it
+                        self._pinch_raw_count = 0
                         if pyautogui:
                             pyautogui.mouseUp()
                 else:
@@ -456,7 +471,22 @@ class GestureWatcher:
         self._execute_builtin(cfg.get("action", ""))
         return True, "Done — " + str(cfg.get("label") or cfg.get("action"))
 
+    def _report(self, result):
+        """Show what an action did (a Mac backend returns (ok, message))."""
+        if not result:
+            return
+        ok, msg = result
+        self._say(msg)
+        self._write_result(msg)
+
     def _execute_builtin(self, action):
+        plat = gesture_platform.backend()
+        if plat is not None:                     # a Mac: its own actions, same quick-action names
+            if action == "gestures_off":
+                self._gestures_off()
+            else:
+                self._report(plat.run_quick(action))
+            return
         try:
             import pyautogui
         except ImportError:
@@ -626,6 +656,9 @@ class GestureWatcher:
             print("[G.I.L. GESTURE] Turning gestures off failed: " + str(exc))
 
     def _lock_screen(self):
+        plat = gesture_platform.backend()
+        if plat is not None:
+            return self._report(plat.lock_screen())
         try:
             import subprocess
             subprocess.Popen(["rundll32.exe", "user32.dll,LockWorkStation"])
@@ -635,6 +668,9 @@ class GestureWatcher:
             print("[G.I.L. GESTURE] Lock screen error: " + str(exc))
 
     def _max_volume(self):
+        plat = gesture_platform.backend()
+        if plat is not None:
+            return self._report(plat.max_volume())
         try:
             from pc_control import set_system_volume
             set_system_volume(100)
@@ -644,6 +680,9 @@ class GestureWatcher:
             print("[G.I.L. GESTURE] Max volume error: " + str(exc))
 
     def _show_desktop(self):
+        plat = gesture_platform.backend()
+        if plat is not None:
+            return self._report(plat.show_desktop())
         try:
             import pyautogui
             pyautogui.hotkey("win", "d")

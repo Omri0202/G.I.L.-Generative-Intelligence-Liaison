@@ -331,6 +331,7 @@ function toast(text, bad) {
 
 /* ───────────── state ───────────── */
 let S = null;            // everything the page needs, from the server
+const device = () => (S && S.os === "mac") ? "Mac" : "PC";      // what to call the computer in sentences
 let LIVE = {};           // the live gesture state
 let view = "overview";
 
@@ -372,7 +373,7 @@ function applyLive(live) {
   $("#pillText").textContent = phase === "ready" && LIVE.learning ? "Trying gestures" : PHASE_TEXT[phase];
   $("#power").checked = !!LIVE.on;
   $("#powerLabel").textContent = LIVE.on ? "Gestures on" : "Gestures off";
-  $("#powerHint").textContent = !LIVE.on ? "Turn on to control your PC with your hands."
+  $("#powerHint").textContent = !LIVE.on ? "Turn on to control your " + device() + " with your hands."
     : phase === "error" ? LIVE.message : "You'll see a small badge on your screen while it's on.";
   syncCams();
   // camera overlays
@@ -475,7 +476,7 @@ function viewOverview() {
     el("div", { class: "sec", style: "margin-top:20px", text: "Always on — set by G.I.L." }),
     el("div", { class: "fixed" }, ...S.fixed.map(f => el("div", { class: "fx" }, el("b", { text: f.icon + "  " + f.name }), f.does))));
   return el("div", { class: "view" },
-    el("div", { class: "h1", text: "Control your PC with your hands" }),
+    el("div", { class: "h1", text: "Control your " + device() + " with your hands" }),
     el("div", { class: "sub", text: "G.I.L. recognises the gestures below. You choose what each one does." }),
     el("div", { class: "cols", style: "margin-top:20px" }, left, right));
 }
@@ -625,11 +626,12 @@ function browserCards(onPick) {
       } }, el("div", { class: "av", text: initial }), el("div", {}, el("b", { text: title }), el("span", { text: subtitle }))));
     };
     for (const b of S.browsers) {
-      if (!b.profiles.length) add(b.id, "", b.name, b.default ? "Default browser" : "Installed", b.name[0]);
+      if (!b.profiles.length) add(b.id, "", b.name, (b.default ? "Default browser" : "Installed") +
+        (S.os === "mac" && b.can_pick_profile === false ? " · opens in the profile it's using now" : ""), b.name[0]);
       for (const p of b.profiles)
         add(b.id, p.dir, `${b.name} — ${p.name}`, (p.email || "No Google account in this profile") + (b.default ? " · default browser" : ""), (p.name || b.name)[0].toUpperCase());
     }
-    add("default", "", "Whatever Windows opens", def ? "Uses " + def.name + " and its last-used profile" : "Your default browser", "↗");
+    add("default", "", "Whatever " + (S.os === "mac" ? "your Mac" : "Windows") + " opens", def ? "Uses " + def.name + " and its last-used profile" : "Your default browser", "↗");
   }
   draw(); return wrap;
 }
@@ -694,7 +696,7 @@ function holdSeg() {
 }
 function viewSettings() {
   return el("div", { class: "view" },
-    el("div", { class: "h1", text: "Settings" }), el("div", { class: "sub", text: "How gestures behave on this PC." }),
+    el("div", { class: "h1", text: "Settings" }), el("div", { class: "sub", text: "How gestures behave on this " + device() + "." }),
     el("div", { class: "card", style: "padding:20px;margin-top:18px" }, el("div", { class: "sec", text: "Where you're signed in" }),
       el("p", { class: "note", style: "margin:-4px 0 12px", text: "Gesture links open in this browser profile — pick the one where Gmail, YouTube and your other accounts are already signed in." }),
       browserCards()),

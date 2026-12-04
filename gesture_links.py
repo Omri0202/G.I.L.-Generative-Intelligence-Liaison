@@ -24,6 +24,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import urlparse
 
+import gesture_platform
 from logger import get as _get_log
 
 log = _get_log("gesture.links")
@@ -91,10 +92,15 @@ def _profiles(browser_id: str) -> list[dict]:
     spec = BROWSERS[browser_id]
     if not spec["chromium"] or not spec["data"] or not _env(spec["data"][0]):
         return []
-    local_state = Path(_env(spec["data"][0])) / spec["data"][1] / "Local State"
+    return profiles_from_local_state(Path(_env(spec["data"][0])) / spec["data"][1] / "Local State")
+
+
+def profiles_from_local_state(local_state: Path) -> list[dict]:
+    """The profiles a Chromium browser lists in its 'Local State' file, most recently used
+    first: {dir, name, email}. Shared with the Mac side (mac/links.py)."""
     try:
         info = json.loads(local_state.read_text(encoding="utf-8")).get("profile", {})
-    except (OSError, ValueError):
+    except (OSError, ValueError, AttributeError):
         return []
     cache = info.get("info_cache") or {}
     last_used = info.get("last_used") or ""
@@ -115,6 +121,9 @@ def _profiles(browser_id: str) -> list[dict]:
 
 def default_browser() -> str:
     """The id of the browser Windows opens links with ('' if it isn't one we know)."""
+    plat = gesture_platform.backend()
+    if plat is not None:
+        return plat.default_browser()
     if sys.platform != "win32":
         return ""
     try:
@@ -133,6 +142,9 @@ def default_browser() -> str:
 
 def installed_browsers() -> list[dict]:
     """[{id, name, default, profiles: [{dir, name, email}]}] for what's on this PC."""
+    plat = gesture_platform.backend()
+    if plat is not None:
+        return plat.installed_browsers()
     default = default_browser()
     out = []
     for bid, spec in BROWSERS.items():
@@ -147,6 +159,9 @@ def installed_browsers() -> list[dict]:
 
 def describe(browser: str, profile: str) -> str:
     """'Google Chrome · Omri (name@gmail.com)' — what the user picked, in words."""
+    plat = gesture_platform.backend()
+    if plat is not None:
+        return plat.describe(browser, profile)
     if browser in ("", "default"):
         d = default_browser()
         return (BROWSERS[d]["name"] if d in BROWSERS else "Your default browser")
@@ -162,6 +177,9 @@ def describe(browser: str, profile: str) -> str:
 
 def google_account(browser: str, profile: str) -> str:
     """The Google account the chosen profile is signed in with, if it has one."""
+    plat = gesture_platform.backend()
+    if plat is not None:
+        return plat.google_account(browser, profile)
     for p in _profiles(browser):
         if p["dir"] == profile:
             return p["email"]
@@ -179,6 +197,9 @@ def _safe_url(url: str) -> str:
 
 def open_url(url: str, browser: str = "default", profile: str = "") -> tuple[bool, str]:
     """Open `url` in the chosen browser profile. Returns (ok, what happened)."""
+    plat = gesture_platform.backend()
+    if plat is not None:
+        return plat.open_url(url, browser, profile)
     try:
         url = _safe_url(url)
     except ValueError:
@@ -210,6 +231,9 @@ def open_url(url: str, browser: str = "default", profile: str = "") -> tuple[boo
 def open_app(target: str) -> tuple[bool, str]:
     """Open an app by name, or an app link like whatsapp:// — through the same
     launcher the rest of G.I.L. uses."""
+    plat = gesture_platform.backend()
+    if plat is not None:
+        return plat.open_app(target)
     target = (target or "").strip()
     if not target:
         return False, "No app chosen."

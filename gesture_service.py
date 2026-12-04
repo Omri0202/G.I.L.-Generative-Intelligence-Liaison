@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 
 import gesture_catalog
+import gesture_platform
 from logger import get as _get_log
 
 log = _get_log("gesture.service")
@@ -144,6 +145,9 @@ def _find_python() -> str:
 
 def _cannot_run() -> str:
     """'' when gestures can run here; otherwise what to tell the user."""
+    plat = gesture_platform.backend()
+    if plat is not None:
+        return plat.cannot_run()
     if getattr(sys, "frozen", False):
         return ("Hand gestures aren't included in the downloaded G.I.L. app yet — they only "
                 "run from the full source install. Everything else works as normal.")
@@ -157,6 +161,9 @@ def _cannot_run() -> str:
 def has_camera() -> bool:
     """True unless Windows positively says there's no camera. A check that can't
     run counts as 'there is one' — better to ask once too often than never."""
+    plat = gesture_platform.backend()
+    if plat is not None:
+        return plat.has_camera()
     try:
         r = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command",
@@ -283,9 +290,13 @@ class GestureService:
             KILL_FILE.unlink(missing_ok=True)
         except OSError:
             pass
+        plat = gesture_platform.backend()
+        if plat is not None:                         # a Mac: the app starts itself again as the camera process
+            cmd, cwd = plat.viewer_command(os.getpid()), plat.viewer_cwd()
+        else:
+            cmd, cwd = [_find_python(), str(VIEWER), "--headless", "--parent", str(os.getpid())], str(ROOT)
         self._popen = subprocess.Popen(
-            [_find_python(), str(VIEWER), "--headless", "--parent", str(os.getpid())],
-            cwd=str(ROOT), creationflags=_NO_WINDOW, close_fds=True,
+            cmd, cwd=cwd, creationflags=_NO_WINDOW, close_fds=True,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self._launched_at = time.time()
         self._launches.append(self._launched_at)
@@ -354,6 +365,8 @@ class GestureService:
             if p is not None and p.poll() is None:
                 if now - self._launched_at < START_GRACE:
                     return                           # still starting up
+                if self._waiting_for_user():
+                    return                           # on a Mac: the camera box is on screen — give the person time
                 log.warning("camera process sent no pictures for %ds — restarting it", START_GRACE)
                 try:
                     p.terminate()                    # alive but stuck: don't leave it holding the camera
@@ -370,6 +383,12 @@ class GestureService:
                 if now - self._launched_at < 60:
                     return                           # try again once a minute
             self._launch_viewer()
+
+    @staticmethod
+    def _waiting_for_user() -> bool:
+        """The camera process says it is waiting for the user (macOS asking for camera access)."""
+        st = read_status()
+        return st.get("phase") == "permission" and time.time() - float(st.get("ts") or 0) < 5.0
 
     # ── what the screen shows ─────────────────────────────────────────────────
 

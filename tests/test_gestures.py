@@ -1070,15 +1070,10 @@ class TestRecordingApi(TestHub):
 # ── the classifier: what a hand shape is read as ──────────────────────────────
 
 def _load_classifier():
-    """camera_viewer.py opens the camera when imported, so lift just the pure functions out of it."""
-    import ast
-    src = (Path(__file__).resolve().parent.parent / "camera_viewer.py").read_text(encoding="utf-8")
-    want = {"_ext", "_dist2d", "classify_gesture"}
-    code = "\n\n".join(ast.get_source_segment(src, n) for n in ast.parse(src).body
-                       if isinstance(n, ast.FunctionDef) and n.name in want)
-    ns = {}
-    exec(code, ns)
-    return ns["classify_gesture"]
+    """The classifier lives in gesture_classify.py (pure maths, shared with the Mac camera worker);
+    camera_viewer.py only re-exports it, because that script opens the camera when imported."""
+    import gesture_classify
+    return gesture_classify.classify_gesture
 
 
 def _hand(fingers="....", thumb=(0.38, 0.66), scale=1.0, wrist=(0.5, 0.8), turn=0.0):
@@ -1478,6 +1473,19 @@ class TestWatcherScanning(_TempPrefs):
         self.show(0.3, "fist")
         self.assertEqual(self.py.count("click"), 0)
         self.assertEqual(self.py.count("mouseDown"), 0)
+
+    def test_a_held_pinch_is_a_drag_and_letting_go_does_not_also_click(self):
+        # holding the pinch presses the button; opening the fingers releases it — and that's all.
+        # (It used to click once more where you let go, which un-selected the text you had just dragged over.)
+        self.enter_cursor()
+        self.show(1.5, "pinch")
+        self.assertEqual(self.py.count("mouseDown"), 1)
+        self.show(0.8, "index_point")
+        self.assertEqual(self.py.count("mouseUp"), 1)
+        self.assertEqual(self.py.count("click"), 0)
+        self.show(0.5, "pinch")                              # and a quick pinch afterwards is a normal click again
+        self.show(0.3, "index_point")
+        self.assertEqual(self.py.count("click"), 1)
 
     def test_a_flicker_of_pinch_is_not_a_click(self):
         self.enter_cursor()

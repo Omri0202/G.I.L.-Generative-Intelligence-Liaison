@@ -15,7 +15,10 @@ from __future__ import annotations
 
 import ctypes
 import json
-from ctypes import wintypes
+try:
+    from ctypes import wintypes
+except Exception:                      # not importable everywhere; only the Windows window code uses it
+    wintypes = None
 import queue
 import subprocess
 import sys
@@ -26,6 +29,7 @@ from pathlib import Path
 
 import gesture_catalog as catalog
 import gesture_links
+import gesture_platform
 import gesture_scan
 import gesture_service
 from logger import get as _get_log
@@ -34,7 +38,7 @@ log = _get_log("gesture.hub")
 
 ROOT = Path(__file__).parent
 PAGE = ROOT / "web_chat" / "gestures.html"
-PROFILE = ROOT / "data" / "_gesture_profile"
+PROFILE = catalog.DATA_DIR / "_gesture_profile"
 PORTS = range(8751, 8761)
 WINDOW_TITLE = "Gestures — G.I.L."
 MAX_POST = 64 * 1024
@@ -78,6 +82,7 @@ def api_state() -> dict:
         "account": gesture_links.google_account(chosen, prefs["profile"]) if chosen else "",
         "live": _svc().snapshot(),
         "port": _port,
+        "os": "mac" if gesture_platform.backend() is not None else "windows",
     }
 
 
@@ -187,6 +192,12 @@ _API = {
 }
 
 
+def _extras() -> dict:
+    """API calls and pages the platform adds (the Mac setup / self-check). None on Windows."""
+    plat = gesture_platform.backend()
+    return {"api": plat.hub_api(), "pages": plat.hub_pages()} if plat is not None else {"api": {}, "pages": {}}
+
+
 # ── the server ────────────────────────────────────────────────────────────────
 
 class _Server(ThreadingHTTPServer):
@@ -230,6 +241,12 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._local():
             return self._send(403)
         route = self.path.split("?", 1)[0]
+        extra_page = _extras()["pages"].get(route)
+        if extra_page is not None:
+            try:
+                return self._send(200, Path(extra_page).read_bytes(), "text/html; charset=utf-8")
+            except OSError:
+                return self._send(500, b"page is missing")
         if route in ("/", "/index.html", "/gestures.html"):
             try:
                 return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
@@ -325,7 +342,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send(404)
         try:
             req = json.loads(body or b"{}")
-            fn = _API.get(req.get("method", ""))
+            fn = _API.get(req.get("method", "")) or _extras()["api"].get(req.get("method", ""))
             result = fn(*req.get("args", [])) if fn else None
         except Exception:
             log.error("gesture hub api error", exc_info=True)
@@ -379,6 +396,9 @@ def url(setup: bool = False) -> str:
 
 def _launch_app(address: str) -> bool:
     """The page as its own app window (Edge or Chrome --app, its own profile)."""
+    plat = gesture_platform.backend()
+    if plat is not None:
+        return plat.launch_window(address)
     for exe in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
                 r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
                 r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -401,6 +421,8 @@ _WNDENUMPROC = (ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM
 
 
 def _find_window() -> int:
+    if gesture_platform.backend() is not None:
+        return 0
     user32 = ctypes.windll.user32
     found: list[int] = []
 
@@ -422,6 +444,9 @@ def _find_window() -> int:
 
 
 def _raise_window() -> bool:
+    plat = gesture_platform.backend()
+    if plat is not None:
+        return plat.raise_window()
     hwnd = _find_window()
     if not hwnd:
         return False
@@ -442,6 +467,9 @@ def _raise_window() -> bool:
 
 
 def window_open() -> bool:
+    plat = gesture_platform.backend()
+    if plat is not None:
+        return plat.window_open()
     return bool(_find_window())
 
 
