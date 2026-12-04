@@ -86,7 +86,7 @@ CLAP_THRESH        = 0.025  # RMS threshold — duration distinguishes clap from
 CLAP_WINDOW_SECS   = 2.5    # two claps must land within this window
 CLAP_SILENCE_EARLY = 3      # after a likely clap, only wait 3 chunks (0.3s) before returning
 
-_clap_callback: callable | None = None
+_clap_callback: object = None      # a callable, or None
 _clap_times:    list[float]     = []
 
 

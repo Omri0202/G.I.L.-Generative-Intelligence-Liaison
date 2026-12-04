@@ -47,10 +47,13 @@ BROWSERS = {
 _BY_BUNDLE = {spec["bundle"]: bid for bid, spec in BROWSERS.items()}
 
 
+SYSTEM_APPLICATIONS = Path("/Applications")          # a variable so the tests can look somewhere else
+
+
 def app_path(browser_id: str) -> Path | None:
     """Where the browser is installed, or None. Safari is part of macOS."""
     spec = BROWSERS[browser_id]
-    for base in (Path("/Applications"), _home() / "Applications"):
+    for base in (SYSTEM_APPLICATIONS, _home() / "Applications"):
         p = base / f"{spec['app']}.app"
         if p.is_dir():
             return p

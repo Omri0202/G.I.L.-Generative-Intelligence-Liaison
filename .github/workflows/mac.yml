@@ -73,12 +73,16 @@ jobs:
       # These only run on a real Mac: they check the assumptions the fakes are built on (the shape of ioreg's answer, that the
       # login item is a valid property list, that the macOS frameworks load, that the setup guide builds).
       - name: Tests on the real Mac
+        if: ${{ !cancelled() }}      # (a failure above must not hide what the real Mac says here)
         run: python -m pytest tests/test_mac_real.py -v
 
       - name: Build GIL.app
+        id: build
+        if: ${{ !cancelled() }}
         run: bash mac/build-app.sh
 
       - name: The app's own parts (self-check)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           APP=dist-mac/GIL.app/Contents/MacOS/GIL
           "$APP" --version
@@ -86,6 +90,7 @@ jobs:
           "$APP" --self-check --allow-no-camera --no-save | tee self-check.txt
 
       - name: The camera process, with a picture standing in for the camera
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           APP=dist-mac/GIL.app/Contents/MacOS/GIL
           # (a) a blank picture: the hand model must load from inside the app and pictures must flow
@@ -102,6 +107,7 @@ jobs:
           fi
 
       - name: Open the menu-bar app for a few seconds (best effort)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         continue-on-error: true      # a headless build machine may not give an app a menu bar; the log tells
         run: |
           APP=dist-mac/GIL.app/Contents/MacOS/GIL

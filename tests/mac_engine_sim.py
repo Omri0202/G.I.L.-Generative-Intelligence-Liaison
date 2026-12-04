@@ -43,7 +43,11 @@ try:
     from conversation_engine import ConversationEngine
     engine = ConversationEngine(username="Dad", window=win)
     engine.start()                                            # the real wiring: greeting, reminders, hotkeys, error watcher…
-    time.sleep(0.5)
+    for _ in range(100):                                      # the greeting is spoken a moment later, on its own thread
+        if spoken:
+            break
+        time.sleep(0.1)
+    time.sleep(0.3)
     result["greeting"] = list(spoken)
     result["engine_wired"] = {"chat_send": callable(getattr(win, "_chat_send_fn", None)),
                               "engine": getattr(win, "_engine", None) is engine}
@@ -64,7 +68,10 @@ try:
     result["after_question"] = {"chat": list(chat), "spoken": list(spoken)}
     engine._last_spoke_at[0] = 0.0
     engine._process_chat("please show me a page about owls")
-    time.sleep(0.5)
+    for _ in range(100):                                      # the action runs on its own thread
+        if any("example.com" in " ".join(c) for c in calls):
+            break
+        time.sleep(0.1)
     result["after_action"] = {"chat": list(chat), "spoken": list(spoken), "calls": [c for c in calls if "example.com" in " ".join(c)]}
     engine._last_spoke_at[0] = 0.0
     engine._process_chat("hmm")                              # an empty answer must not crash or speak

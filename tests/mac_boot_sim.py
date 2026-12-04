@@ -105,7 +105,9 @@ try:
             return any("/setup" in " ".join(c) for c in calls)
         s = session_mod._last_session
         seen_state["state"] = getattr(s, "state", None)
-        return bool(s) and s.state in (session_mod.RUNNING, session_mod.FAILED, session_mod.SIGNED_OUT)
+        if s and s.state == session_mod.RUNNING:
+            return bool(spoken)                       # the greeting comes a moment after the session starts running
+        return bool(s) and s.state in (session_mod.FAILED, session_mod.SIGNED_OUT)
     Rumps.finished = staticmethod(finished)
 
     # remember the session object the app creates

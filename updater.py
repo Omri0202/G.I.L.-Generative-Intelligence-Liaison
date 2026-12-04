@@ -98,7 +98,7 @@ def fetch_latest_release() -> dict | None:
 
 def download_and_install(
     download_url: str,
-    on_progress: callable | None = None,
+    on_progress: object = None,   # a callable taking a fraction, or None
 ) -> tuple[bool, str]:
     """
     Download GIL.zip and extract it over the current installation.

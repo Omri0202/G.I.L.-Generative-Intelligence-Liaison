@@ -410,8 +410,11 @@ class TestLinks(unittest.TestCase):
         self.home = Path(tempfile.mkdtemp())
         self._p = patch.object(links, "_home", lambda: self.home)
         self._p.start()
+        self._sys = patch.object(links, "SYSTEM_APPLICATIONS", self.home / "System Applications")   # not this Mac's own
+        self._sys.start()
 
     def tearDown(self):
+        self._sys.stop()
         self._p.stop()
         shutil.rmtree(self.home, ignore_errors=True)
 

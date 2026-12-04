@@ -19,7 +19,7 @@ import json
 import os
 import re
 import threading
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import urlparse
 
 import gilplat
@@ -280,7 +280,8 @@ def parse_target(text: str) -> dict:
     if any(c in _SHELL_BAD for c in raw):
         raise BindingError("App names can't contain & | < > ^ % or quotes.")
     if _PATH.match(raw) or _POSIX_PATH.match(raw):
-        return {"type": "open_app", "target": raw, "label": Path(raw).stem or raw}
+        named = (PureWindowsPath if _PATH.match(raw) else PurePosixPath)(raw)       # a C:\... path is read the same on a Mac
+        return {"type": "open_app", "target": raw, "label": named.stem or raw}
     return {"type": "open_app", "target": raw, "label": raw[:30].title() if raw.islower() else raw[:30]}
 
 

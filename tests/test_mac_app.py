@@ -834,7 +834,8 @@ class TestChecks(_MacCatalog, _Tmp):
 class TestCli(_MacCatalog):
 
     def run_cli(self, argv, results=None, **extra):
-        stack = [patch.object(paths, "setup_environment", lambda: {})]
+        stack = [patch.object(paths, "setup_environment", lambda: {}),
+                 patch.object(checks.sysinfo, "macos_version", lambda: "14.5")]     # (a real Mac reads a file for this)
         if results is not None:
             stack.append(patch.object(checks, "run_all", return_value=results))
         stack += [patch.object(checks, k, v) for k, v in extra.items()]

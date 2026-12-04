@@ -243,7 +243,8 @@ class TestShellCommands(unittest.TestCase):
                 self.assertNotIn("Windows 11", error_fixer._ANALYZE_SYSTEM)
         finally:
             importlib.reload(error_fixer)
-        self.assertIn("Windows", error_fixer._ANALYZE_SYSTEM)                       # untouched on Windows
+        if not gilplat.IS_MAC:                                                      # (on a real Mac it is the Mac's, rightly)
+            self.assertIn("Windows", error_fixer._ANALYZE_SYSTEM)                   # untouched on Windows
         self.assertFalse(error_fixer.is_blocked("brew install ffmpeg"))
 
     def test_the_error_fixer_runs_fixes_through_the_platform_shell(self):

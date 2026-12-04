@@ -258,6 +258,7 @@ class TestLinks(unittest.TestCase):
         self._env.stop()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    @WINDOWS_ONLY
     def test_profiles_most_recent_first_with_accounts(self):
         ps = links._profiles("chrome")
         self.assertEqual([p["dir"] for p in ps], ["Profile 2", "Profile 5", "Default"])
@@ -1779,6 +1780,7 @@ class TestOpenCamera(unittest.TestCase):
 
 # ── apps from the Microsoft Store (Spotify didn't open) ───────────────────────
 
+@WINDOWS_ONLY
 class TestStoreApps(unittest.TestCase):
 
     def setUp(self):
