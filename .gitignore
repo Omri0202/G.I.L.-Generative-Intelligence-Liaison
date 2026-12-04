@@ -1,6 +1,8 @@
 # Secrets — never commit these
 .env
-credentials.py
+# credentials.py is only CODE (the passwords themselves live in the operating system's keyring: Windows Credential
+# Manager / the Mac Keychain). The app does not start without it, so it is part of the repository.
+!credentials.py
 
 # Python
 __pycache__/

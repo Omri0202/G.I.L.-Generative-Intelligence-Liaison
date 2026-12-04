@@ -936,9 +936,9 @@ class TestMacWindow(unittest.TestCase):
 
     def test_after_runs_things_in_order_on_one_thread_even_with_delays(self):
         out, threads = [], set()
-        for i, ms in enumerate((60, 0, 30)):
+        for i, ms in enumerate((600, 0, 300)):                     # (far apart: a slow computer must not reorder them)
             self.win.after(ms, lambda i=i: (out.append(i), threads.add(threading.current_thread().name)))
-        self.assertTrue(wait_for(lambda: len(out) == 3))
+        self.assertTrue(wait_for(lambda: len(out) == 3, seconds=10))
         self.assertEqual(out, [1, 2, 0])
         self.assertEqual(threads, {"GIL-Ui"})
         self.win.after(0, lambda a, b: out.append(a + b), 1, 2)

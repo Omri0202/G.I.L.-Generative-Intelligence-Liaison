@@ -2,7 +2,7 @@
 Tests for the Mac low-level pieces: paths, system info, permissions, the actions a gesture can do,
 the pointer and link opening. macOS itself is faked (tests/macfakes.py), so these run anywhere.
 """
-import sys, os, json, plistlib, shutil, tempfile, unittest
+import sys, os, json, plistlib, shutil, tempfile, types, unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -402,6 +402,46 @@ class TestPointer(unittest.TestCase):
             ok, why = pointer.can_control()
         self.assertFalse(ok)
         self.assertIn("Accessibility", why)
+
+
+class TestAVFoundationWithoutItsWrapper(unittest.TestCase):
+    """Some Intel Macs cannot load pyobjc's AVFoundation wrapper (its CoreMedia part needs a missing Swift library):
+    the permission questions must still work, straight from the system framework."""
+
+    def setUp(self):
+        self.calls = []
+        calls = self.calls
+        fake_objc = types.ModuleType("objc")
+        fake_objc.loadBundle = lambda name, ns, bundle_path=None: calls.append(("loadBundle", name, bundle_path))
+        fake_objc.lookUpClass = lambda name: calls.append(("lookUpClass", name)) or "AVCaptureDevice-class"
+        fake_objc.registerMetaDataForSelector = lambda cls, sel, meta: calls.append(("meta", cls, sel, meta))
+        self._patches = [patch.dict(sys.modules, {"objc": fake_objc, "AVFoundation": None}),   # None = "import fails"
+                         patch.object(native, "_cache", {})]
+        for p in self._patches:
+            p.start()
+
+    def tearDown(self):
+        for p in reversed(self._patches):
+            p.stop()
+
+    def test_it_falls_back_to_the_system_framework(self):
+        av = native.get("AVFoundation")
+        self.assertIsNotNone(av)
+        self.assertEqual(av.AVCaptureDevice, "AVCaptureDevice-class")
+        self.assertEqual((av.AVMediaTypeVideo, av.AVMediaTypeAudio), ("vide", "soun"))
+        self.assertIn(("loadBundle", "AVFoundation", "/System/Library/Frameworks/AVFoundation.framework"), self.calls)
+
+    def test_the_one_callback_is_described_to_pyobjc(self):
+        native.get("AVFoundation")
+        meta = [c for c in self.calls if c[0] == "meta"][0]
+        self.assertEqual((meta[1], meta[2]), (b"AVCaptureDevice", b"requestAccessForMediaType:completionHandler:"))
+        callback = meta[3]["arguments"][3]["callable"]
+        self.assertEqual(callback["retval"], {"type": b"v"})
+        self.assertEqual(callback["arguments"][1], {"type": b"Z"})              # (granted: BOOL)
+
+    def test_without_pyobjc_at_all_it_is_simply_missing(self):
+        with patch.dict(sys.modules, {"objc": None}):
+            self.assertIsNone(native.get("AVFoundation"))
 
 
 class TestLinks(unittest.TestCase):

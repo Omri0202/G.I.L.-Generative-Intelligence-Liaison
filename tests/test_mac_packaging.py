@@ -203,6 +203,31 @@ class TestReadmeForTheUser(unittest.TestCase):
         self.assertLess(max(len(l) for l in self.text.splitlines()), 110)
 
 
+class TestTheRepositoryHasWhatTheAppImports(unittest.TestCase):
+    """A file the app imports but git ignores works on the developer's PC and nowhere else (credentials.py once was)."""
+
+    def test_every_module_the_code_imports_from_this_folder_is_in_git(self):
+        import subprocess
+        done = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True)
+        if done.returncode != 0 or not done.stdout.strip():
+            self.skipTest("not a git checkout")
+        tracked = set(done.stdout.split())
+        tracked_modules = {t[:-3] for t in tracked if t.endswith(".py") and "/" not in t}
+        local_modules = {f.name[:-3] for f in ROOT.glob("*.py")}
+        missing = {}
+        for t in sorted(tracked):
+            if not t.endswith(".py") or t.startswith("tests/"):
+                continue
+            tree = ast.parse((ROOT / t).read_text(encoding="utf-8-sig"))
+            for n in ast.walk(tree):
+                names = ([a.name.split(".")[0] for a in n.names] if isinstance(n, ast.Import)
+                         else [n.module.split(".")[0]] if isinstance(n, ast.ImportFrom) and n.level == 0 and n.module else [])
+                for m in names:
+                    if m in local_modules and m not in tracked_modules:
+                        missing.setdefault(m, []).append(t)
+        self.assertEqual(missing, {}, "imported but not in git (is it in .gitignore?)")
+
+
 class TestForAnyoneToUse(unittest.TestCase):
     """The app is for anyone: it asks each person their name, and it never names the person who built it."""
 

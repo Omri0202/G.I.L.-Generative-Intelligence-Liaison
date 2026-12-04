@@ -280,7 +280,7 @@ def run_menu_app(argv: list[str]) -> int:
                 log.debug("menu tick failed", exc_info=True)
             if smoke and __import__("time").time() - self._started > smoke:
                 log.info("smoke run finished")
-                print("[G.I.L.] smoke ok")
+                print("[G.I.L.] smoke ok", flush=True)         # (a pipe buffers; the app is about to quit)
                 rumps.quit_application()
 
     app = MenuApp()

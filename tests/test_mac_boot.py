@@ -33,8 +33,10 @@ class TestAFirstStart(unittest.TestCase):
         self.assertEqual(self.r["exit_code"], 0)
 
     def test_the_setup_guide_opens_by_itself_through_the_mac_opener(self):
-        urls = [c[1] for c in self.r["opened"]]
-        self.assertTrue(any(u.startswith("http://127.0.0.1:") and u.endswith("/setup") for u in urls), self.r["opened"])
+        # in a browser window of its own if the Mac has Chrome/Edge/Brave ('open -na "Google Chrome" --args --app=URL'),
+        # otherwise in the default browser ('open URL') — either way through /usr/bin/open and to the setup page
+        asked = [" ".join(c) for c in self.r["opened"]]
+        self.assertTrue(any(c.startswith("/usr/bin/open") and "http://127.0.0.1:" in c and "/setup" in c for c in asked), asked)
 
     def test_nothing_is_started_before_the_person_has_set_themselves_up(self):
         self.assertEqual(self.r["session_state"], "idle")

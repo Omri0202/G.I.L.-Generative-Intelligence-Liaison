@@ -94,13 +94,14 @@ jobs:
         run: |
           APP=dist-mac/GIL.app/Contents/MacOS/GIL
           # (a) a blank picture: the hand model must load from inside the app and pictures must flow
+          #     (45 s: the first start of MediaPipe builds a font cache and is slow on a build machine)
           python -c "import cv2, numpy as np; cv2.imwrite('blank.png', np.zeros((480, 640, 3), np.uint8))"
-          "$APP" --camera-worker --source blank.png --max-seconds 15 | tee camera-blank.txt
+          "$APP" --camera-worker --source blank.png --max-seconds 45 | tee camera-blank.txt
           grep -q "Hand model ready" camera-blank.txt
           grep -q "stopped: time" camera-blank.txt
           # (b) MediaPipe's own sample photo of two hands: a hand must actually be found
           if curl -fL --retry 3 -o hands.jpg https://storage.googleapis.com/mediapipe-assets/woman_hands.jpg; then
-            "$APP" --camera-worker --source hands.jpg --max-seconds 15 | tee camera-hands.txt
+            "$APP" --camera-worker --source hands.jpg --max-seconds 45 | tee camera-hands.txt
             grep -E "hands_seen=[1-9]" camera-hands.txt
           else
             echo "::warning::could not download the sample photo — hand detection was not tried"
