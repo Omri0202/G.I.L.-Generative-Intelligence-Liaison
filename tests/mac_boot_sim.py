@@ -132,6 +132,10 @@ try:
 
     # the web server the app started: serve the setup page and answer its questions, like the browser would
     import gesture_hub
+    for _ in range(150):                                   # the app starts the web server on its own thread
+        if getattr(gesture_hub, "_port", 0):
+            break
+        time.sleep(0.1)
     port = getattr(gesture_hub, "_port", 0)
     result["hub_port"] = bool(port)
     if port:
