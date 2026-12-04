@@ -63,9 +63,16 @@ jobs:
           ls -l data/hand_landmarker.task
 
       # The Mac code is tested everywhere with macOS faked; here the same tests run on a real Mac, with the real
-      # libraries, as a second opinion. The 11 skipped ones test the Windows version of the same thing.
-      - name: Tests
-        run: python -m pytest tests/test_gestures.py tests/test_mac_core.py tests/test_mac_app.py tests/test_mac_integration.py -q
+      # libraries, as a second opinion. The skipped ones test the Windows version of the same thing.
+      - name: Tests (macOS faked, real libraries)
+        run: >
+          python -m pytest tests/test_gestures.py tests/test_mac_core.py tests/test_mac_app.py tests/test_mac_integration.py
+          tests/test_mac_setup.py tests/test_mac_desktop.py tests/test_mac_shared.py tests/test_mac_packaging.py -q
+
+      # These only run on a real Mac: they check the assumptions the fakes are built on (the shape of ioreg's answer, that the
+      # login item is a valid property list, that the macOS frameworks load, that the setup guide builds).
+      - name: Tests on the real Mac
+        run: python -m pytest tests/test_mac_real.py -v
 
       - name: Build GIL.app
         run: bash mac/build-app.sh

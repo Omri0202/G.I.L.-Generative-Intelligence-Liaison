@@ -1,0 +1,2 @@
+# The Mac build scripts run on a Mac: they must keep Unix line endings even when checked out on Windows.
+mac/*.sh text eol=lf

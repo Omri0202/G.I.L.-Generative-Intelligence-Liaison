@@ -1,9 +1,12 @@
 G.I.L. for Mac — read me first
 =============================
 
-G.I.L. watches your hand through the camera on your Mac. Hold up a hand shape and your Mac
-does something: change the volume, pause the music, take a screenshot, open a web page…
-The pictures from the camera stay on your Mac. They are never saved or sent anywhere.
+G.I.L. is an assistant that lives on your Mac. You can talk to it, type to it, or just hold up your
+hand: it answers questions, reads and writes things, opens apps and pages, controls the music and the
+volume, takes screenshots, reminds you of things and more.
+
+It knows who you are: you set up a password (and, if you like, your face) so that nobody else can
+use it. The pictures from the camera stay on your Mac. They are never saved or sent anywhere.
 
 
 1. Put it in Applications
@@ -30,39 +33,76 @@ time. This is normal. It only happens once.
   c) If it STILL won't open: open the "Terminal" app, paste this line, press Return, then try (a) again:
          xattr -dr com.apple.quarantine /Applications/GIL.app
 
-When it opens you see a small  ✋  at the top of the screen, in the menu bar (near the clock).
-There is no window and no icon in the Dock — that is normal. The ✋ is G.I.L.
+When it opens you see a small  ◈  at the top of the screen, in the menu bar (near the clock).
+There is no icon in the Dock — that is normal. The ◈ is G.I.L. Its menu is where everything is.
 
 
-3. Let it use the camera (a page opens by itself — it tells you each step)
---------------------------------------------------------------------------
-The first time, a page called "Setup & self-check" opens. Work from the top to the bottom.
-Anything marked "To do" says exactly what to click.
+3. The setup guide (about 15 minutes, once)
+-------------------------------------------
+The first time, a page called "Setup guide" opens by itself. It takes you step by step and tells
+you what each step is for. You can stop at any time and come back: click ◈ > "Setup guide…".
+Three steps are needed (marked "needed"); everything else can be skipped and done later.
 
-  • CAMERA — click "Ask for access". The Mac asks "GIL would like to access the camera": click OK.
-  • ACCESSIBILITY — this lets G.I.L. move the pointer and press the play and volume keys.
-    Click "Open the Settings page", find GIL in the list, and switch it ON. (If GIL isn't in the
-    list, click the "+" button at the bottom of the list, choose GIL from Applications, and switch it on.)
-    The Mac may ask for your password.
-  • SCREEN RECORDING — only needed for screenshots. If you don't want it, skip it: screenshots
-    still work, just through the Mac's own way.
+  1. Welcome ........... what is about to happen.
+  2. About you ......... your name, and whether you speak English, Hebrew or both.
+  3. Your password ..... you choose one. You will type it each time G.I.L. starts (or use your face).
+  4. Your face ......... optional. The Mac camera learns your face so G.I.L. can open by looking at you.
+                          The first time, it downloads two small files (about 20 MB).
+                          The face never leaves this Mac.
+  5. G.I.L.'s brain .... G.I.L. thinks using a free service called Groq. The guide opens its website:
+                          sign in with Google, press the button that creates a new key, copy the key and
+                          paste it into the guide. This is the one thing you need to bring; it is free.
+  6. Voice ............. the guide speaks to you ("Did you hear it?"), then listens ("Say something").
+  7. Mac permissions ... the Mac keeps its own list of what each app may do. For each item, press
+                          "Ask for access" and then "Allow" in the box the Mac shows. If no box appears,
+                          press "Open the Settings page", find "GIL" in the list and switch it on:
+                            Camera ......... so G.I.L. can see your face and your hand
+                            Microphone ..... so G.I.L. can hear you
+                            Accessibility .. so G.I.L. can move the pointer and press the music keys
+                            Screen recording  only for "look at my screen" and screenshots
+                            Input monitoring  only for the keyboard shortcuts
+                            Automation ..... only for controlling other apps
+                          If the Mac says you must quit and reopen G.I.L. after allowing something, do that;
+                          the guide waits where you left it.
+  8. Hand gestures ..... optional. Choose what each hand shape does, and whether the camera
+                          starts together with G.I.L.
+  9. Start with the Mac  optional. G.I.L. opens by itself when you log in.
+ 10. Email & calendar .. optional. Connects Gmail and Google Calendar (needs a file from Google; the guide
+                          explains how to get it).
+ 11. Extras ............ optional. Keys for more abilities (a stronger brain, a more natural voice,
+                          Spotify…). Skip it unless you want them.
+ 12. All set ........... the guide checks everything and says what still needs doing.
 
-Then click "Start the camera test", hold your open hand up to the camera, about an arm's length
-away, with the light in front of you (not behind). The page ticks when it sees your hand.
-The green light next to the camera is the camera being used — it goes off when G.I.L. is off.
+If a step fails, the page says why and what to press. At the very end, "Copy the report" gives you a
+text to paste in a message (see 7).
 
 
-4. Turn it on and off
----------------------
-Click the  ✋  in the menu bar  >  "Turn gestures on"  /  "Turn gestures off".
-When gestures are ON you see a small dark box in the bottom-right corner of the screen.
-It tells you what G.I.L. sees. It never blocks clicks underneath it.
-(You can also give any gesture the job "Turn gestures off" in "Choose what each gesture does…".)
+4. Every day
+------------
+Click the ◈ in the menu bar:
+  • "Open the chat" ........ the conversation window (or press Control + Shift + C).
+  • "Wake G.I.L." ........... same as saying "Hey G.I.L." (or press Control + Shift + G).
+  • "Silence G.I.L.'s voice" / "Let G.I.L. speak again".
+  • "Sign in…" .............. shown if G.I.L. is waiting for your password or face.
+  • "Turn gestures on" / "Turn gestures off".
+  • "Choose what each gesture does…".
+  • "Setup guide…" and "Setup & self-check…" — to change something or to check that everything works.
+  • "Check for updates…" — tells you when a new version exists.
+  • "Quit G.I.L.".
+
+The first time each day G.I.L. starts it asks for your password (or looks at you, if you set up your
+face). "Quit G.I.L." closes it completely.
+
+Some things G.I.L. does only on Windows today: the floating-windows workspace and the 3D viewer window
+(the 3D studio opens as a normal page in your browser instead). Everything else is here.
 
 
-5. How to use a gesture
------------------------
-Hold the shape steady for about a second. A bar fills up in the box ("Scanning…"). When it is full,
+5. Hand gestures
+----------------
+When gestures are ON the ✋ is shown next to the ◈, and a small dark box appears in the bottom-right
+corner. It tells you what G.I.L. sees. It never blocks clicks underneath it.
+
+Hold a shape steady for about a second. A bar fills up in the box ("Scanning…"). When it is full,
 your Mac does the thing. Then relax your hand — G.I.L. waits a moment so it doesn't repeat.
 Shapes you only pass through on the way (like closing your hand) do nothing.
 
@@ -84,20 +124,39 @@ Shapes you only pass through on the way (like closing your hand) do nothing.
     Pinch (thumb and index finger touching) ... click. Hold the pinch and move ... drag.
     Peace sign ... right-click.        Fist ... leave cursor mode.
 
-To change what a shape does (open a web page, open an app, …): click ✋ > "Choose what each
-gesture does…".
+To change what a shape does (open a web page, open an app, …): click ◈ > "Choose what each
+gesture does…". Hold your hand about an arm's length from the camera, with the light in front of you
+(not behind). The green light next to the camera shows the camera is being used — it goes off when
+gestures are off.
 
 
-6. If something doesn't work
+6. The self-check page
+----------------------
+Click ◈ > "Setup & self-check…". It lists everything G.I.L. needs, with a tick or a "To do" next to each,
+and says exactly what to press:
+
+  • Camera, Accessibility, Screen recording — press "Ask for access", or "Open the Settings page".
+  • "Start the camera test" — hold your hand up; the page ticks when it sees it.
+  • "Copy report" — a text you can paste in a message.
+
+
+7. If something doesn't work
 ----------------------------
-Click ✋ > "Copy report (to paste in a message)", then paste it into a message to Omri
-(or open ✋ > "Setup & self-check…" and press "Copy report"). The report says which Mac you have,
-what is switched on, and what failed — no passwords or personal files.
+Click ◈ > "Copy report (to paste in a message)", then paste it into a message to Omri.
+The report says which Mac you have, what is switched on and what failed — no passwords, keys or
+personal files. ("Show the log folder" shows the same details in more detail.)
 
 Common things:
   • "The camera isn't working"  — close FaceTime, Zoom, Photo Booth or anything else using the camera.
-  • Nothing happens when I hold a gesture — check that the Camera and Accessibility are switched on
-    (the Setup page shows ticks), and that your hand is lit from the front.
+  • Nothing happens when I hold a gesture — check that Camera and Accessibility are switched on
+    (the self-check page shows ticks), and that your hand is lit from the front.
+  • G.I.L. says it cannot think — the Groq key is missing or wrong: ◈ > "Setup guide…" > "G.I.L.'s brain".
+  • It cannot hear me — check the Microphone permission in step 7 of the guide, and that the right
+    microphone is chosen in System Settings > Sound > Input.
   • The Mac asked again after an update — macOS sometimes forgets; switch GIL off and on again in the list.
+  • I forgot my password — click ◈ > "Setup guide…", open the step "Your password", type a new password in
+    the two "new password" boxes and press "I forgot it — start a new one". Your Mac then asks for the
+    password you use to log in to the Mac, to prove it is you. Nothing else is lost.
 
-To remove G.I.L.: click ✋ > "Quit G.I.L.", then drag GIL from Applications to the Bin.
+To remove G.I.L.: click ◈ > "Quit G.I.L.", then drag GIL from Applications to the Bin. Your settings are in
+the folder  Library > Application Support > GIL  (delete it too if you want everything gone).

@@ -33,8 +33,30 @@ rumps>=0.4.0                           # the menu-bar icon
 requests>=2.31.0
 python-dotenv>=1.0.0
 psutil>=5.9.0
-keyring>=24.0.0                        # secrets go in the macOS Keychain
-bcrypt>=4.0.0
+keyring>=24.0.0                        # only the "saved website logins" vault uses it (the Keychain); the app's own keys are a private file
+bcrypt>=4.0.0                          # the account password
+
+# -- hearing and speaking ------------------------------------------------------------------------
+sounddevice>=0.4.6                     # the microphone (its Mac wheel carries PortAudio, nothing to install)
+SpeechRecognition>=3.10                # turns what it hears into words
+edge-tts>=6.1                          # G.I.L.'s voice (free; the Mac's own "say" voice is the fallback)
+
+# -- knowing who is at the Mac ------------------------------------------------------------------
+# Face recognition without InsightFace/PyTorch: only the two small ONNX models run, through onnxruntime.
+# 1.19.2 is the newest with one wheel (universal2) that runs on both Intel and Apple-Silicon Macs from macOS 11.
+onnxruntime==1.19.2
+
+# -- Google (Gmail and Calendar, only if the person connects them in the setup guide) -----------
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.1
+google-auth-httplib2>=0.2
+
+# -- Spotify (only if the person connects it) ----------------------------------------------------
+spotipy>=2.23
+
+# -- the optional paid keys of the setup guide's "Extras" step (only used if a key is added) ---
+elevenlabs>=1.0                        # a more natural voice
+anthropic>=0.30                        # Claude, for building web pages
 
 # -- building and testing ------------------------------------------------------------------------
 pyinstaller>=6.6

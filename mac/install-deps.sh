@@ -14,4 +14,9 @@ cd "$(dirname "$0")/.."
 import cv2, mediapipe, numpy
 from mediapipe.tasks.python import vision          # the hand model's part of MediaPipe
 print("OK  opencv", cv2.__version__, "· mediapipe", mediapipe.__version__, "· numpy", numpy.__version__)
+# the rest of what G.I.L. is built from: voice, face recognition, the account, Google
+import onnxruntime, sounddevice, speech_recognition, edge_tts, bcrypt, rumps, keyring
+import googleapiclient, google_auth_oauthlib, spotipy, elevenlabs, anthropic
+print("OK  onnxruntime", onnxruntime.__version__, "· sounddevice", sounddevice.__version__,
+      "· SpeechRecognition", speech_recognition.__version__)
 EOF

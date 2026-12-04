@@ -37,23 +37,43 @@ for pkg in ("mediapipe", "cv2", "matplotlib", "PIL"):
 # the Mac itself (pyobjc is a family of packages that import each other by name at run time)
 for pkg in ("objc", "Foundation", "AppKit", "Quartz", "AVFoundation", "ApplicationServices", "CoreFoundation", "rumps"):
     take(pkg)
+# knowing the person's face, hearing and speaking, Google and Spotify (each has data files or compiled parts of its own:
+# onnxruntime its native library, sounddevice the PortAudio library, speech_recognition its recogniser data, certifi/httplib2
+# the certificates, googleapiclient its API descriptions, keyring its list of back-ends)
+for pkg in ("onnxruntime", "sounddevice", "_sounddevice_data", "speech_recognition", "edge_tts", "certifi", "httplib2",
+            "googleapiclient", "google_auth_oauthlib", "google_auth_httplib2", "google.auth", "google.oauth2",
+            "spotipy", "keyring", "bcrypt", "elevenlabs", "anthropic"):
+    take(pkg)
 
 for dist in ("mediapipe", "opencv-python-headless", "numpy", "Pillow", "rumps", "pyobjc-core",
-             "pyobjc-framework-Quartz", "pyobjc-framework-AVFoundation", "protobuf", "requests", "keyring"):
+             "pyobjc-framework-Quartz", "pyobjc-framework-AVFoundation", "protobuf", "requests", "keyring",
+             "onnxruntime", "sounddevice", "SpeechRecognition", "edge-tts", "bcrypt", "psutil", "spotipy",
+             "google-api-python-client", "google-auth", "google-auth-oauthlib", "google-auth-httplib2",
+             "elevenlabs", "anthropic"):
     try:
         datas.extend(copy_metadata(dist))       # so the self-check can read each library's version
     except Exception:                           # noqa: BLE001
         pass
 
 hiddenimports += collect_submodules("mac")
+# The shared G.I.L. modules. PyInstaller finds most by following imports, but G.I.L. also loads some by name while it runs
+# (the assistant's actions, the setup checks…), so every shared module is listed: a missing one would only show up when a
+# person asks for that one feature. The Windows-only ones (the Tk windows, the floating-windows workspace, the Windows
+# tray and watcher, the Windows build script) are left out.
+_WINDOWS_ONLY = {"gui", "main", "camera_viewer", "watcher", "build", "viewer3d", "dev_setup_wizard", "gesture_badge",
+                 "vigil_open", "tray_manager", "setup_wizard", "release", "seed_memory", "gil"}
+hiddenimports += sorted(p.stem for p in ROOT.glob("*.py")
+                        if not p.stem.startswith("_") and not p.stem.startswith("spatial_") and p.stem not in _WINDOWS_ONLY)
 hiddenimports += [
-    # the shared G.I.L. modules (found by following imports; listed so a rename can't silently drop one)
+    # the ones the gesture camera cannot start without, named outright so that renaming one fails the tests
     "gilplat", "logger", "gesture_platform", "gesture_classify", "gesture_catalog", "gesture_scan",
     "gesture_links", "gesture_service", "gesture_hub", "gestures",
 ]
 
 # what the pages and the app show (read-only inside the app; everything the app writes goes to ~/Library)
 datas.append((str(ROOT / "web_chat"), "web_chat"))
+if (ROOT / "study_app").is_dir():                # the study-course template
+    datas.append((str(ROOT / "study_app"), "study_app"))
 for name in ("gil_icon_hq.png", "gil_logo.png", "hand_landmarker.task"):
     f = ROOT / "data" / name
     if f.is_file():
