@@ -492,5 +492,5 @@ def main(argv: list[str]) -> int:
         why = worker.run(max_seconds)
     finally:
         worker.cleanup()
-    print("[G.I.L. CAMERA] stopped: " + why)
+    print(f"[G.I.L. CAMERA] stopped: {why} (frames={worker.frames}, hands_seen={worker.hands_seen})")
     return 1 if why == "no-pictures" else 0

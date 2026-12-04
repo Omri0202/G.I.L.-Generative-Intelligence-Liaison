@@ -81,7 +81,7 @@ class MacBackend:
         missing = [m for m in ("cv2", "mediapipe") if importlib.util.find_spec(m) is None]
         if missing:
             return ("Gesture detection needs " + " and ".join(missing) +
-                    " — install with: python3.12 -m pip install -r mac/requirements-mac.txt")
+                    " — install with: bash mac/install-deps.sh (it runs pip install -r mac/requirements-mac.txt, then installs MediaPipe)")
         return ""
 
     def has_camera(self) -> bool:

@@ -1,0 +1,124 @@
+name: Mac app
+
+# Builds G.I.L. for Mac on a real Mac, once per chip, and tests it. Runs by hand ("Run workflow" on the
+# Actions page) and whenever the Mac code changes on the mac-port branch or in a pull request.
+#
+# The app is NOT signed with an Apple developer account (there isn't one): it carries an "ad hoc"
+# signature, so the person opening it does right-click > Open once. See mac/READ-ME-FIRST.txt.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac-port]
+  pull_request:
+    paths:
+      - "mac/**"
+      - "gesture_*.py"
+      - "gestures.py"
+      - "gilplat.py"
+      - "web_chat/**"
+      - "tests/**"
+      - ".github/workflows/mac.yml"
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Mac · ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15,       arch: arm64,  label: "Apple Silicon" }
+          - { os: macos-15-intel, arch: x86_64, label: "Intel" }
+    env:
+      PYTHON: python
+      HAND_MODEL_URL: https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Which Mac is this?
+        run: |
+          uname -m
+          sw_vers
+          python --version
+          python -c "import platform; print('python says', platform.machine())"
+          test "$(uname -m)" = "${{ matrix.arch }}"
+
+      - name: Install
+        run: bash mac/install-deps.sh
+
+      - name: Hand model
+        run: |
+          mkdir -p data
+          curl -fL --retry 3 -o data/hand_landmarker.task "$HAND_MODEL_URL"
+          ls -l data/hand_landmarker.task
+
+      # The Mac code is tested everywhere with macOS faked; here the same tests run on a real Mac, with the real
+      # libraries, as a second opinion. The 11 skipped ones test the Windows version of the same thing.
+      - name: Tests
+        run: python -m pytest tests/test_gestures.py tests/test_mac_core.py tests/test_mac_app.py tests/test_mac_integration.py -q
+
+      - name: Build GIL.app
+        run: bash mac/build-app.sh
+
+      - name: The app's own parts (self-check)
+        run: |
+          APP=dist-mac/GIL.app/Contents/MacOS/GIL
+          "$APP" --version
+          # no camera on a build machine, so a missing camera is not a failure here — everything else is
+          "$APP" --self-check --allow-no-camera --no-save | tee self-check.txt
+
+      - name: The camera process, with a picture standing in for the camera
+        run: |
+          APP=dist-mac/GIL.app/Contents/MacOS/GIL
+          # (a) a blank picture: the hand model must load from inside the app and pictures must flow
+          python -c "import cv2, numpy as np; cv2.imwrite('blank.png', np.zeros((480, 640, 3), np.uint8))"
+          "$APP" --camera-worker --source blank.png --max-seconds 15 | tee camera-blank.txt
+          grep -q "Hand model ready" camera-blank.txt
+          grep -q "stopped: time" camera-blank.txt
+          # (b) MediaPipe's own sample photo of two hands: a hand must actually be found
+          if curl -fL --retry 3 -o hands.jpg https://storage.googleapis.com/mediapipe-assets/woman_hands.jpg; then
+            "$APP" --camera-worker --source hands.jpg --max-seconds 15 | tee camera-hands.txt
+            grep -E "hands_seen=[1-9]" camera-hands.txt
+          else
+            echo "::warning::could not download the sample photo — hand detection was not tried"
+          fi
+
+      - name: Open the menu-bar app for a few seconds (best effort)
+        continue-on-error: true      # a headless build machine may not give an app a menu bar; the log tells
+        run: |
+          APP=dist-mac/GIL.app/Contents/MacOS/GIL
+          GIL_SMOKE_SECONDS=8 "$APP" 2>&1 | tee smoke.txt
+          grep -q "smoke ok" smoke.txt
+
+      - name: Collect what the app wrote
+        if: always()
+        run: |
+          mkdir -p evidence
+          cp -f self-check.txt camera-*.txt smoke.txt evidence/ 2>/dev/null || true
+          cp -R "$HOME/Library/Logs/GIL" evidence/logs 2>/dev/null || true
+          cp mac/READ-ME-FIRST.txt dist-mac/ 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GIL-mac-${{ matrix.arch }}
+          path: |
+            dist-mac/GIL-mac-${{ matrix.arch }}.zip
+            dist-mac/READ-ME-FIRST.txt
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-${{ matrix.arch }}
+          path: evidence
+          if-no-files-found: ignore

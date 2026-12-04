@@ -1,0 +1,41 @@
+# G.I.L. for Mac — what the Mac app is built from.
+#
+#   bash mac/install-deps.sh          (installs this file, then MediaPipe — see below)
+#
+# Python 3.12 on purpose: MediaPipe 0.10.21 is the last version with a wheel for BOTH Intel and
+# Apple-Silicon Macs (newer ones are Apple-Silicon only), and it only ships wheels up to Python 3.12.
+# One set of pins, so the Intel and the Apple-Silicon builds behave the same.
+#
+# MediaPipe itself is installed separately with `pip install --no-deps mediapipe==0.10.21`, because its
+# own list of requirements asks for opencv-contrib-python (a second, clashing copy of cv2), jax/jaxlib and
+# sentencepiece (hundreds of MB the hand model never uses). `import mediapipe` only really needs the
+# libraries below (checked against the wheel's own source) — so they are listed here instead.
+
+# -- what MediaPipe needs to import and run the hand model ---------------------------------------
+numpy>=1.26,<2
+protobuf>=4.25.3,<5
+absl-py
+attrs>=19.1.0
+flatbuffers>=2.0
+matplotlib>=3.7                       # mediapipe's drawing helpers import it when mediapipe is imported
+opencv-python-headless==4.9.0.80      # not "opencv-python": the app has its own windows; this one needs macOS 11+ only
+Pillow>=10.0.0
+
+# -- the Mac itself (pyobjc: Quartz = mouse + keys, AppKit = windows, AVFoundation = camera permission) --
+pyobjc-core>=10.0
+pyobjc-framework-Cocoa>=10.0
+pyobjc-framework-Quartz>=10.0
+pyobjc-framework-AVFoundation>=10.0
+pyobjc-framework-ApplicationServices>=10.0
+rumps>=0.4.0                           # the menu-bar icon
+
+# -- shared with the Windows app -----------------------------------------------------------------
+requests>=2.31.0
+python-dotenv>=1.0.0
+psutil>=5.9.0
+keyring>=24.0.0                        # secrets go in the macOS Keychain
+bcrypt>=4.0.0
+
+# -- building and testing ------------------------------------------------------------------------
+pyinstaller>=6.6
+pytest>=8.0

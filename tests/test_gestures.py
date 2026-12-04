@@ -22,6 +22,10 @@ import gesture_service as svc_mod
 
 _REAL_CANNOT_RUN = svc_mod._cannot_run          # most tests below replace it with a stub
 
+# These test how the WINDOWS code opens browsers and names the signed-in account. On a Mac the same calls go to
+# mac/links.py, which tests/test_mac_core.py and tests/test_mac_integration.py cover.
+WINDOWS_ONLY = unittest.skipIf(sys.platform == "darwin", "tests the Windows implementation")
+
 
 class _TempPrefs(unittest.TestCase):
     """Point the catalog at a throwaway folder so the real prefs are never touched."""
@@ -260,6 +264,7 @@ class TestLinks(unittest.TestCase):
         self.assertEqual(ps[0]["email"], "omri@example.com")
         self.assertEqual(ps[0]["name"], "Omri K")
 
+    @WINDOWS_ONLY
     def test_describe_and_account(self):
         self.assertEqual(links.describe("chrome", "Profile 2"),
                          "Google Chrome · Omri K (omri@example.com)")
@@ -270,6 +275,7 @@ class TestLinks(unittest.TestCase):
         self.assertEqual(links._profiles("edge"), [])
         self.assertEqual(links._profiles("firefox"), [])
 
+    @WINDOWS_ONLY
     def test_open_url_uses_the_chosen_profile(self):
         with patch.object(links, "_find_exe", return_value=r"C:\x\chrome.exe"), \
              patch.object(links.subprocess, "Popen") as popen:
@@ -281,12 +287,14 @@ class TestLinks(unittest.TestCase):
                                 "https://mail.google.com/"])
         self.assertIn("omri@example.com", msg)
 
+    @WINDOWS_ONLY
     def test_unknown_profile_name_is_never_passed_through(self):
         with patch.object(links, "_find_exe", return_value=r"C:\x\chrome.exe"), \
              patch.object(links.subprocess, "Popen") as popen:
             links.open_url("https://a.com/", "chrome", 'Evil" --flag')
         self.assertEqual(popen.call_args[0][0], [r"C:\x\chrome.exe", "https://a.com/"])
 
+    @WINDOWS_ONLY
     def test_firefox_gets_no_profile_flag(self):
         with patch.object(links, "_find_exe", return_value=r"C:\x\firefox.exe"), \
              patch.object(links.subprocess, "Popen") as popen:
@@ -302,6 +310,7 @@ class TestLinks(unittest.TestCase):
         popen.assert_not_called()
         wb.assert_not_called()
 
+    @WINDOWS_ONLY
     def test_falls_back_to_default_browser_when_the_exe_wont_start(self):
         with patch.object(links, "_find_exe", return_value=r"C:\x\chrome.exe"), \
              patch.object(links.subprocess, "Popen", side_effect=OSError("boom")), \
@@ -310,6 +319,7 @@ class TestLinks(unittest.TestCase):
         self.assertTrue(ok)
         wb.assert_called_once_with("https://a.com/")
 
+    @WINDOWS_ONLY
     def test_default_choice_uses_webbrowser(self):
         with patch.object(links.webbrowser, "open", return_value=True) as wb:
             ok, _ = links.open_url("https://a.com/", "default", "")
@@ -386,6 +396,7 @@ class TestService(_TempPrefs):
         self.assertFalse(w.running)
         self.assertIn("already off", self.svc.stop())
 
+    @WINDOWS_ONLY
     def test_the_downloaded_app_says_plainly_that_gestures_are_not_in_it(self):
         with patch.object(svc_mod.sys, "frozen", True, create=True):
             msg = _REAL_CANNOT_RUN()
@@ -891,6 +902,7 @@ class TestHub(_TempPrefs):
         _, r = self.api("parse", "")
         self.assertFalse(r["ok"])
 
+    @WINDOWS_ONLY
     def test_set_browser_only_accepts_what_is_installed(self):
         _, r = self.api("set_browser", "chrome", "Profile 2")
         self.assertTrue(r["ok"])
@@ -900,6 +912,7 @@ class TestHub(_TempPrefs):
         self.assertFalse(self.api("set_browser", "chrome", "Profile 99")[1]["ok"])
         self.assertEqual(cat.prefs()["profile"], "Profile 2")
 
+    @WINDOWS_ONLY
     def test_state_reports_the_signed_in_account(self):
         self.api("set_browser", "chrome", "Profile 2")
         self.assertEqual(self.api("state")[1]["account"], "o@example.com")

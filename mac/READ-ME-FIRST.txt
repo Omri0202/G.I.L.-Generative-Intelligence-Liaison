@@ -1,0 +1,103 @@
+G.I.L. for Mac — read me first
+=============================
+
+G.I.L. watches your hand through the camera on your Mac. Hold up a hand shape and your Mac
+does something: change the volume, pause the music, take a screenshot, open a web page…
+The pictures from the camera stay on your Mac. They are never saved or sent anywhere.
+
+
+1. Put it in Applications
+-------------------------
+• Open the zip file you were sent (double-click it). You get one thing called "GIL".
+• Drag "GIL" into your "Applications" folder (the sidebar of any Finder window).
+
+
+2. Open it the first time
+-------------------------
+Because G.I.L. is a private app (not from the App Store), your Mac is careful with it the first
+time. This is normal. It only happens once.
+
+  a) Open the Applications folder. HOLD the Control key and click "GIL" (or right-click it).
+     Choose "Open". A box appears — click "Open" again.
+
+  b) If your Mac only offers "Done" or "Move to Bin" and no "Open" button
+     (newer Macs, macOS 15 "Sequoia"):
+       - Click "Done".
+       - Open  Apple menu  >  System Settings  >  Privacy & Security.
+       - Scroll down. You'll see:  "GIL" was blocked to protect your Mac.
+       - Click "Open Anyway", type your Mac password, then click "Open Anyway" again.
+
+  c) If it STILL won't open: open the "Terminal" app, paste this line, press Return, then try (a) again:
+         xattr -dr com.apple.quarantine /Applications/GIL.app
+
+When it opens you see a small  ✋  at the top of the screen, in the menu bar (near the clock).
+There is no window and no icon in the Dock — that is normal. The ✋ is G.I.L.
+
+
+3. Let it use the camera (a page opens by itself — it tells you each step)
+--------------------------------------------------------------------------
+The first time, a page called "Setup & self-check" opens. Work from the top to the bottom.
+Anything marked "To do" says exactly what to click.
+
+  • CAMERA — click "Ask for access". The Mac asks "GIL would like to access the camera": click OK.
+  • ACCESSIBILITY — this lets G.I.L. move the pointer and press the play and volume keys.
+    Click "Open the Settings page", find GIL in the list, and switch it ON. (If GIL isn't in the
+    list, click the "+" button at the bottom of the list, choose GIL from Applications, and switch it on.)
+    The Mac may ask for your password.
+  • SCREEN RECORDING — only needed for screenshots. If you don't want it, skip it: screenshots
+    still work, just through the Mac's own way.
+
+Then click "Start the camera test", hold your open hand up to the camera, about an arm's length
+away, with the light in front of you (not behind). The page ticks when it sees your hand.
+The green light next to the camera is the camera being used — it goes off when G.I.L. is off.
+
+
+4. Turn it on and off
+---------------------
+Click the  ✋  in the menu bar  >  "Turn gestures on"  /  "Turn gestures off".
+When gestures are ON you see a small dark box in the bottom-right corner of the screen.
+It tells you what G.I.L. sees. It never blocks clicks underneath it.
+(You can also give any gesture the job "Turn gestures off" in "Choose what each gesture does…".)
+
+
+5. How to use a gesture
+-----------------------
+Hold the shape steady for about a second. A bar fills up in the box ("Scanning…"). When it is full,
+your Mac does the thing. Then relax your hand — G.I.L. waits a moment so it doesn't repeat.
+Shapes you only pass through on the way (like closing your hand) do nothing.
+
+  Thumbs up ............. volume up (hold it to keep going up)
+  Thumbs down ........... volume down
+  Open hand ............. play / pause the music or video
+  Fist .................. mute / unmute
+  Peace (two fingers) ... take a screenshot (it goes in your Pictures folder)
+  Three fingers ......... next song
+  "Call me" (thumb + little finger) ... previous song
+  "Rock on" (index + little finger) ... show the desktop (do it again to bring the windows back)
+
+  Both hands, fists ......... lock the screen
+  Both hands, thumbs up ..... volume to maximum
+  Both hands, open .......... show the desktop
+
+  Mouse with your hand:
+  Point with one finger and hold it still — "Cursor mode". Your finger now moves the pointer.
+    Pinch (thumb and index finger touching) ... click. Hold the pinch and move ... drag.
+    Peace sign ... right-click.        Fist ... leave cursor mode.
+
+To change what a shape does (open a web page, open an app, …): click ✋ > "Choose what each
+gesture does…".
+
+
+6. If something doesn't work
+----------------------------
+Click ✋ > "Copy report (to paste in a message)", then paste it into a message to Omri
+(or open ✋ > "Setup & self-check…" and press "Copy report"). The report says which Mac you have,
+what is switched on, and what failed — no passwords or personal files.
+
+Common things:
+  • "The camera isn't working"  — close FaceTime, Zoom, Photo Booth or anything else using the camera.
+  • Nothing happens when I hold a gesture — check that the Camera and Accessibility are switched on
+    (the Setup page shows ticks), and that your hand is lit from the front.
+  • The Mac asked again after an update — macOS sometimes forgets; switch GIL off and on again in the list.
+
+To remove G.I.L.: click ✋ > "Quit G.I.L.", then drag GIL from Applications to the Bin.

@@ -109,3 +109,8 @@ emoji_scan.txt
 data/gesture_prefs.json
 data/gesture_prefs.json.part
 data/_gesture_profile/
+
+# Mac app build output (mac/build-app.sh)
+dist-mac/
+build-mac/
+mac/GIL.icns
