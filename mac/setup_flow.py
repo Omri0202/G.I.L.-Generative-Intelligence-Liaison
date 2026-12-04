@@ -298,10 +298,18 @@ def _step_account(st: dict) -> dict:
     if names:
         return {"status": DONE, "detail": f"Account “{names[0]}” is set up. G.I.L. asks for this password whenever your face "
                                           "isn't recognised.",
-                "fields": [_field("password", "Type your password to test it", "password")],
-                "actions": [_act("account.test", "Test my password", fields=True)],
+                "fields": [_field("password", "Your password (to test it, or to change it)", "password"),
+                           _field("new_password", "A new password (only to change it)", "password",
+                                  hint="At least 8 characters."),
+                           _field("new_confirm", "The new password again", "password")],
+                "actions": [_act("account.test", "Test my password", fields=True),
+                            _act("account.change", "Change my password", fields=True),
+                            _act("account.reset", "I forgot it — start a new one", fields=True,
+                                 confirm="Forgot your password? Fill in the two “new password” boxes first. macOS will then ask for "
+                                         "the password you use to log in to this Mac, to prove it is you. Continue?")],
                 "items": [{"label": f"Account “{names[0]}”", "status": DONE, "detail": "password stored scrambled (never readable)"}],
-                "note": "To change the password later, ask G.I.L. in the chat or send the report to Omri."}
+                "note": "Forgotten password: type a new one in the two “new password” boxes and press “I forgot it”. "
+                        "macOS asks for your Mac's password; nothing else is lost."}
     return {"status": TODO,
             "detail": "Choose a password. G.I.L. keeps it only on this Mac, scrambled so even G.I.L. can't read it back. "
                       "You'll need it if the camera can't see you.",
@@ -604,6 +612,30 @@ def _a_account_create(p: dict) -> dict:
         if not name():
             save_profile(username)
     return _res(ok, msg, goto="face" if ok else None)
+
+
+def _a_account_change(p: dict) -> dict:
+    names = accounts.usernames()
+    if not names:
+        return _res(False, "There is no password yet — make one first.")
+    if not accounts.sign_in(names[0], p.get("password", "")):
+        return _res(False, "Your current password isn't right. If you have forgotten it, press “I forgot it — start a new one”.")
+    ok, msg = accounts.set_password(names[0], p.get("new_password", ""), p.get("new_confirm", ""))
+    return _res(ok, msg)
+
+
+def _a_account_reset(p: dict) -> dict:
+    names = accounts.usernames()
+    if not names:
+        return _res(False, "There is no password yet — make one first.")
+    problem = accounts.new_password_problem(names[0], p.get("new_password", ""), p.get("new_confirm", ""))
+    if problem:                                   # before macOS asks for anything: no point typing the Mac's password for nothing
+        return _res(False, problem)
+    ok, why = accounts.authorize_with_mac_password()
+    if not ok:
+        return _res(False, why)
+    ok, msg = accounts.set_password(names[0], p.get("new_password", ""), p.get("new_confirm", ""))
+    return _res(ok, msg)
 
 
 def _a_account_test(p: dict) -> dict:
@@ -966,7 +998,7 @@ def _a_finish_report(p: dict) -> dict:
 
 _ACTIONS = {
     "welcome.start": _a_welcome_start, "you.save": _a_you_save, "account.create": _a_account_create,
-    "account.test": _a_account_test, "face.download": _a_face_download, "face.enrol": _a_face_enrol,
+    "account.test": _a_account_test, "account.change": _a_account_change, "account.reset": _a_account_reset, "face.download": _a_face_download, "face.enrol": _a_face_enrol,
     "face.test": _a_face_test, "face.forget": _a_face_forget, "brain.open": _a_brain_open,
     "brain.save": _a_brain_save, "brain.check": _a_brain_check, "brain.remove": _a_brain_remove,
     "voice.say": _a_voice_say, "voice.heard_yes": _a_voice_heard(True), "voice.heard_no": _a_voice_heard(False),

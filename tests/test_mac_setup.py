@@ -43,8 +43,12 @@ class _Data(unittest.TestCase):
         setup_flow._reset_jobs()
         self.perm = {"camera": "granted", "microphone": "granted", "accessibility": "granted", "screen": "not_asked",
                      "input": "not_asked", "automation": "not_asked"}
+        self.config = {}                                           # never the real gil_config.json
         self._p2 = [patch.object(permissions, "status", lambda kind: self.perm.get(kind, "unknown")),
-                    patch.object(permissions, "host_name", lambda: "G.I.L.")]
+                    patch.object(permissions, "host_name", lambda: "G.I.L."),
+                    patch.object(setup_flow, "_config_get", lambda k, d=None: self.config.get(k, d)),
+                    patch.object(setup_flow, "_config_set", lambda k, v: self.config.update({k: v}) or True),
+                    patch.object(setup_flow, "_gesture_prefs", lambda: {})]       # never the real gesture_prefs.json
         for p in self._p2:
             p.start()
 
@@ -160,6 +164,71 @@ class TestAccounts(_Data):
     def test_the_password_is_never_stored_readable(self):
         self.make_account("Dad", "correct horse 42")
         self.assertNotIn(b"correct horse 42", (self.tmp / "gil.db").read_bytes())
+
+    # a new password: knowing the old one, or proving who you are to macOS itself
+    def test_changing_the_password_needs_the_old_one(self):
+        self.make_account("Dad", "correct horse 42")
+        new = {"new_password": "purple tractor 77", "new_confirm": "purple tractor 77"}
+        r = setup_flow.do("account.change", {"password": "not it at all", **new})
+        self.assertFalse(r["ok"])
+        self.assertIn("forgot", r["message"])
+        self.assertEqual(accounts.sign_in("Dad", "correct horse 42"), "Dad")            # nothing changed
+        r = setup_flow.do("account.change", {"password": "correct horse 42", **new})
+        self.assertTrue(r["ok"], r)
+        self.assertIsNone(accounts.sign_in("Dad", "correct horse 42"))
+        self.assertEqual(accounts.sign_in("Dad", "purple tractor 77"), "Dad")
+        self.assertNotIn(b"purple tractor 77", (self.tmp / "gil.db").read_bytes())
+
+    def test_a_weak_or_mistyped_new_password_is_refused_with_a_reason(self):
+        self.make_account("Dad", "correct horse 42")
+        for new, confirm, word in (("short", "short", "at least"), ("purple tractor 77", "purple tractor 78", "not the same"),
+                                   ("password1", "password1", "easy-to-guess")):
+            r = setup_flow.do("account.change", {"password": "correct horse 42", "new_password": new, "new_confirm": confirm})
+            self.assertFalse(r["ok"])
+            self.assertIn(word, r["message"])
+        self.assertEqual(accounts.sign_in("Dad", "correct horse 42"), "Dad")
+
+    def test_a_forgotten_password_is_replaced_only_after_macos_agrees(self):
+        self.make_account("Dad", "correct horse 42")
+        new = {"new_password": "purple tractor 77", "new_confirm": "purple tractor 77"}
+        with Sys(run={"osascript": (1, "", "execution error: User canceled. (-128)")}) as s:
+            r = setup_flow.do("account.reset", dict(new))
+        self.assertFalse(r["ok"])
+        self.assertIn("Cancelled", r["message"])
+        self.assertEqual(accounts.sign_in("Dad", "correct horse 42"), "Dad")
+        with Sys(run={"osascript": (1, "", "execution error: The administrator user name or password was incorrect. (-60007)")}):
+            r = setup_flow.do("account.reset", dict(new))
+        self.assertFalse(r["ok"])
+        self.assertIn("log in to this Mac", r["message"])
+        self.assertEqual(accounts.sign_in("Dad", "correct horse 42"), "Dad")
+        with Sys(run={"osascript": (0, "", "")}) as s:
+            r = setup_flow.do("account.reset", dict(new))
+        self.assertTrue(r["ok"], r)
+        self.assertIn("with administrator privileges", s.ran("osascript")[0][-1])
+        self.assertIsNone(accounts.sign_in("Dad", "correct horse 42"))
+        self.assertEqual(accounts.sign_in("Dad", "purple tractor 77"), "Dad")
+
+    def test_macos_is_not_asked_for_a_password_that_would_be_refused_anyway(self):
+        self.make_account("Dad", "correct horse 42")
+        with Sys(run={"osascript": (0, "", "")}) as s:
+            r = setup_flow.do("account.reset", {"new_password": "short", "new_confirm": "short"})
+        self.assertFalse(r["ok"])
+        self.assertEqual(s.ran("osascript"), [])
+
+    def test_the_account_step_offers_all_three_and_promises_nothing_that_is_missing(self):
+        self.make_account("Dad", "correct horse 42")
+        st = self.step("account")
+        self.assertEqual([a["id"] for a in st["actions"]], ["account.test", "account.change", "account.reset"])
+        self.assertTrue(next(a for a in st["actions"] if a["id"] == "account.reset")["confirm"])
+        self.assertNotIn("ask G.I.L. in the chat", st["note"])
+        for a in st["actions"]:
+            self.assertIn(a["id"], setup_flow._ACTIONS)
+        self.assertIsNone(setup_flow.do("account.reset", {}).get("goto"))
+
+    def test_there_is_nothing_to_reset_before_an_account_exists(self):
+        self.assertFalse(setup_flow.do("account.reset", {"new_password": "purple tractor 77",
+                                                         "new_confirm": "purple tractor 77"})["ok"])
+        self.assertFalse(setup_flow.do("account.change", {"password": "x"})["ok"])
 
 
 # ── start at login ────────────────────────────────────────────────────────────
