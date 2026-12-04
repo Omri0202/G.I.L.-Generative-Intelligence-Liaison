@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup &amp; self-check — G.I.L.</title>
+<link rel="icon" type="image/png" sizes="256x256" href="/gil_icon.png">
+<meta name="theme-color" content="#15161B">
+<style>
+:root {
+  --page:#15161B; --surf:#1C1E26; --input:#20222C; --border:#282B36; --hover:#262935; --sep:#22242E;
+  --txt:#E9EAF2; --muted:#787D91; --dim:#9BA0B4;
+  --accent:#58C4DD; --purple:#A78BFA; --ok:#4ADE80; --fail:#F87171; --warn:#FBBF24; --btn-txt:#0A1014;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:-apple-system,"SF Pro Text","Helvetica Neue",system-ui,sans-serif; font-size:15px; line-height:1.55;
+  color:var(--txt); background:var(--page); }
+button { font-family:inherit; cursor:pointer; border:none; color:inherit; background:none; }
+#wrap { max-width:860px; margin:0 auto; padding:30px 26px 70px; }
+header { display:flex; align-items:center; gap:14px; margin-bottom:6px; }
+.gem { width:42px; height:42px; border-radius:12px; display:flex; align-items:center; justify-content:center; color:var(--accent);
+  font-size:19px; border:1px solid var(--accent); background:linear-gradient(135deg, rgba(88,196,221,.14), rgba(167,139,250,.14)); }
+h1 { font-size:23px; letter-spacing:.01em; }
+.lead { color:var(--dim); margin:6px 0 20px; max-width:640px; }
+#summary { border:1px solid var(--border); background:var(--surf); border-radius:16px; padding:16px 18px; margin-bottom:22px;
+  display:flex; align-items:center; gap:14px; }
+#summary .dot { width:14px; height:14px; border-radius:50%; flex:none; }
+#summary b { font-size:16px; display:block; }
+#summary span { color:var(--dim); font-size:13.5px; }
+h2 { font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); margin:26px 0 10px; }
+.card { background:var(--surf); border:1px solid var(--border); border-radius:14px; padding:14px 16px; margin-bottom:10px;
+  display:flex; gap:14px; align-items:flex-start; }
+.card .ic { width:26px; height:26px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center;
+  font-weight:700; font-size:14px; margin-top:1px; color:var(--btn-txt); }
+.ok .ic { background:var(--ok); } .todo .ic { background:var(--warn); } .fail .ic { background:var(--fail); }
+.warn .ic { background:var(--warn); } .info .ic { background:var(--border); color:var(--dim); }
+.card .body { flex:1; min-width:0; }
+.card .t { font-weight:650; }
+.card .d { color:var(--dim); font-size:13.5px; white-space:pre-line; }
+.card .fix { margin-top:8px; padding:9px 12px; border-radius:10px; background:var(--input); border:1px solid var(--border);
+  font-size:13.5px; color:var(--txt); }
+.card .fix b { color:var(--warn); }
+.fail .fix b { color:var(--fail); }
+.acts { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+.btn { background:var(--accent); color:var(--btn-txt); font-weight:650; padding:8px 14px; border-radius:10px; font-size:13.5px; }
+.btn:hover { filter:brightness(1.1); }
+.btn.ghost { background:var(--input); color:var(--txt); border:1px solid var(--border); }
+.btn.ghost:hover { background:var(--hover); }
+.btn.big { padding:12px 20px; font-size:15px; border-radius:12px; }
+.btn[disabled] { opacity:.5; cursor:default; }
+.reply { margin-top:8px; font-size:13px; color:var(--accent); }
+#report { margin-top:34px; }
+textarea { width:100%; height:230px; background:var(--input); color:var(--dim); border:1px solid var(--border); border-radius:12px;
+  padding:12px; font:12px/1.5 ui-monospace,Menlo,monospace; resize:vertical; margin-top:10px; }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.note { color:var(--muted); font-size:13px; margin-top:8px; }
+#toast { position:fixed; left:50%; bottom:26px; transform:translateX(-50%); background:var(--ok); color:var(--btn-txt);
+  padding:10px 18px; border-radius:12px; font-weight:650; opacity:0; transition:.25s; pointer-events:none; }
+#toast.on { opacity:1; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <header><div class="gem">◈</div><h1>Setup &amp; self-check</h1></header>
+  <p class="lead">This page checks that G.I.L. can use your camera and your Mac, and tells you exactly what to click if something is missing.
+    It updates by itself. Go from the top: fix anything marked <b style="color:var(--warn)">To do</b>, then try the camera.</p>
+
+  <div id="summary"><div class="dot" style="background:var(--muted)"></div><div><b>Checking…</b><span>One moment.</span></div></div>
+  <div id="list"></div>
+
+  <div id="report">
+    <h2>Send a report</h2>
+    <p class="lead" style="margin:0">If something doesn't work, press the button and paste the result into a message to Omri.</p>
+    <div class="row" style="margin-top:12px">
+      <button class="btn big" id="copy">Copy report</button>
+      <button class="btn ghost big" id="next">Next: choose what each gesture does →</button>
+    </div>
+    <textarea id="text" readonly spellcheck="false"></textarea>
+    <p class="note">The report has your Mac model, macOS version, what is switched on or off, and the last lines of the log. It has no passwords or personal files.</p>
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+const $ = s => document.querySelector(s);
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c));
+  return n;
+}
+async function rpc(method, ...args) {
+  try {
+    const r = await fetch("/api", { method: "POST", headers: { "Content-Type": "application/json", "X-GIL": "1" },
+      body: JSON.stringify({ method, args }) });
+    return (await r.json()).result;
+  } catch (e) { return null; }
+}
+let toastT;
+function toast(t) { const n = $("#toast"); n.textContent = t; n.className = "on"; clearTimeout(toastT); toastT = setTimeout(() => n.className = "", 2400); }
+
+const MARK = { ok: "✓", todo: "!", fail: "✕", warn: "!", info: "i" };
+const LABEL = { todo: "To do", fail: "Not working", warn: "Heads up" };
+const replies = {};       // what a button said, kept across refreshes
+let last = "";
+
+async function press(a, btn) {
+  if (a.confirm && !window.confirm(a.confirm)) return;
+  btn.disabled = true;
+  const r = await rpc("mac_do", a.id);
+  btn.disabled = false;
+  replies[a.id] = r ? r.message : "That didn't work — please send the report.";
+  if (a.id.startsWith("try:")) replies[a.id + "?"] = true;      // ask "did it work?"
+  refresh(true);
+}
+
+function card(r) {
+  const acts = el("div", { class: "acts" });
+  for (const a of r.actions || []) {
+    const b = el("button", { class: "btn" + (a.id.startsWith("settings") || a.id.startsWith("try") ? " ghost" : "") , text: a.label });
+    b.addEventListener("click", () => press(a, b));
+    acts.append(b);
+    if (a.id.startsWith("try:") && replies[a.id + "?"]) {
+      acts.append(el("span", { class: "note", style: "align-self:center", text: "Did it work?" }),
+        el("button", { class: "btn small", text: "Yes", onclick: async () => { await rpc("mac_mark", a.id, true); delete replies[a.id + "?"]; refresh(true); } }),
+        el("button", { class: "btn ghost small", text: "No", onclick: async () => { await rpc("mac_mark", a.id, false); delete replies[a.id + "?"]; refresh(true); } }));
+    }
+  }
+  const body = el("div", { class: "body" },
+    el("div", { class: "t", text: r.title + (LABEL[r.status] ? "  ·  " + LABEL[r.status] : "") }),
+    el("div", { class: "d", text: r.detail }),
+    r.fix && r.status !== "ok" ? el("div", { class: "fix" }, el("b", { text: "What to do: " }), r.fix) : null,
+    acts.children.length ? acts : null);
+  for (const a of r.actions || []) if (replies[a.id]) body.append(el("div", { class: "reply", text: replies[a.id] }));
+  return el("div", { class: "card " + r.status }, el("div", { class: "ic", text: MARK[r.status] || "i" }), body);
+}
+
+async function refresh(force) {
+  const s = await rpc("mac_state");
+  if (!s) { $("#summary b").textContent = "G.I.L. isn't answering"; $("#summary span").textContent = "Is G.I.L. still running? Look for ✋ in the menu bar."; return; }
+  const key = JSON.stringify(s.results) + JSON.stringify(replies);
+  if (!force && key === last) return;
+  last = key;
+  const open = document.activeElement && document.activeElement.tagName === "BUTTON";
+  if (open && !force) return;                    // don't rebuild under the user's click
+  const list = $("#list"); list.textContent = "";
+  let group = null;
+  for (const r of s.results) {
+    if (r.group !== group) { group = r.group; list.append(el("h2", { text: group })); }
+    list.append(card(r));
+  }
+  const todo = s.results.filter(r => r.status === "todo").length, fail = s.results.filter(r => r.status === "fail").length;
+  const dot = $("#summary .dot"), b = $("#summary b"), sp = $("#summary span");
+  if (fail) { dot.style.background = "var(--fail)"; b.textContent = fail + " thing" + (fail > 1 ? "s" : "") + " not working"; sp.textContent = "Follow the “What to do” notes below, or send the report."; }
+  else if (todo) { dot.style.background = "var(--warn)"; b.textContent = todo + " step" + (todo > 1 ? "s" : "") + " left"; sp.textContent = "Work from the top down. Each step says what to click."; }
+  else { dot.style.background = "var(--ok)"; b.textContent = "Everything is ready"; sp.textContent = "G.I.L. can see your hand and use your Mac. Try the actions at the bottom, then choose what each gesture does."; }
+  $("#text").value = s.report;
+}
+
+$("#copy").addEventListener("click", async () => {
+  const r = await rpc("mac_report");
+  const text = (r && r.report) || $("#text").value;
+  try { await navigator.clipboard.writeText(text); toast("Copied — now paste it into a message"); }
+  catch (e) { $("#text").select(); document.execCommand("copy"); toast("Copied — now paste it into a message"); }
+});
+$("#next").addEventListener("click", () => { location.href = "/?setup=1"; });
+refresh(true);
+setInterval(() => refresh(false), 2000);
+</script>
+</body>
+</html>
