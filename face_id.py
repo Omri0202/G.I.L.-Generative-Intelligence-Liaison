@@ -3,14 +3,15 @@ face_id.py -- G.I.L. Facial Recognition
 Uses InsightFace (ONNX runtime, no TensorFlow) for face detection + recognition.
 Model: buffalo_s (~300 MB, downloads automatically on first use).
 """
+from gilplat import data_dir as _gil_data
 
 import json
 import threading
 import numpy as np
 from pathlib import Path
 
-FACE_DB    = Path(__file__).parent / "data" / "face_db"
-EMBED_FILE = Path(__file__).parent / "data" / "face_embeddings.json"
+FACE_DB    = _gil_data() / "face_db"
+EMBED_FILE = _gil_data() / "face_embeddings.json"
 
 # InsightFace ArcFace cosine similarity: same person > ~0.30, different < ~0.15
 _SIM_THRESHOLD = 0.25
@@ -23,6 +24,13 @@ def _get_app():
     global _app
     with _app_lock:
         if _app is None:
+            from gilplat import IS_MAC
+            if IS_MAC:
+                # The InsightFace package can't be compiled on the person's Mac; the same two networks run
+                # directly (mac/faceonnx.py gives identical answers — checked face by face).
+                from mac.faceonnx import FaceAnalysis as _MacFaces
+                _app = _MacFaces(det_size=(320, 320))
+                return _app
             from insightface.app import FaceAnalysis
             a = FaceAnalysis(name="buffalo_s",
                              providers=["CPUExecutionProvider"])

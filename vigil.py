@@ -31,6 +31,7 @@ on a shared screen is exactly what a watch must not do.
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import hashlib
 import json
@@ -51,7 +52,7 @@ from logger import get as _get_log
 log = _get_log("vigil")
 
 ROOT = Path(__file__).parent
-_PATH = ROOT / "data" / "vigil.json"
+_PATH = _gil_data() / "vigil.json"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 #: Cheapest first. Every model left on Groq is also used by chat, so this order

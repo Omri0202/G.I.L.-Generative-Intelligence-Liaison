@@ -4,6 +4,7 @@ Spotify control via spotipy (full API). Plays in background — no browser or wi
 pip install spotipy
 .env: SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET
 """
+from gilplat import data_dir as _gil_data
 
 import os
 import re
@@ -11,7 +12,7 @@ import subprocess
 import time
 from pathlib import Path
 
-_CACHE_PATH = Path(__file__).parent / "data" / ".spotify_cache"
+_CACHE_PATH = _gil_data() / ".spotify_cache"
 _REDIRECT   = "http://127.0.0.1:8888/callback"   # 127.0.0.1 accepted; localhost sometimes rejected
 _SCOPES     = (
     "user-read-playback-state user-modify-playback-state "

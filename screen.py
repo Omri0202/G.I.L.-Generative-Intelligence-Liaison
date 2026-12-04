@@ -7,6 +7,8 @@ No extra dependencies (ctypes is stdlib, psutil already installed).
 import ctypes
 import psutil
 
+from gilplat import IS_MAC
+
 _SYSTEM_PROCS = {
     "system", "registry", "smss", "csrss", "wininit", "services", "lsass",
     "svchost", "fontdrvhost", "dwm", "winlogon", "spoolsv", "msiexec",
@@ -19,6 +21,9 @@ _SYSTEM_PROCS = {
 
 def get_active_window_title() -> str:
     """Title of the window currently in focus."""
+    if IS_MAC:
+        from mac import desktop
+        return desktop.foreground_title() or desktop.foreground_app()
     try:
         hwnd   = ctypes.windll.user32.GetForegroundWindow()
         length = ctypes.windll.user32.GetWindowTextLengthW(hwnd)
@@ -33,6 +38,9 @@ def get_active_window_title() -> str:
 
 def get_running_apps() -> list[str]:
     """User-facing processes — system noise filtered out."""
+    if IS_MAC:
+        from mac import desktop
+        return desktop.running_apps(20)
     seen: set[str] = set()
     apps: list[str] = []
     try:

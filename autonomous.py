@@ -18,6 +18,7 @@ Safety:
   - every step streams to the live activity feed
   - a global stop flag lets the user abort mid-loop
 """
+from gilplat import data_dir as _gil_data
 
 import json
 import threading
@@ -30,7 +31,7 @@ from logger import get as _get_log
 log = _get_log("auto")
 
 _MAX_ITERS = 15
-_HISTORY_FILE = Path(__file__).parent / "data" / "autonomous_log.json"
+_HISTORY_FILE = _gil_data() / "autonomous_log.json"
 
 # Actions the loop can run directly (read-only / safe / self-guarding).
 # Anything not here is executed through the normal action dispatch, which
@@ -47,7 +48,7 @@ _DEV_ACTIONS = {
 
 def is_enabled() -> bool:
     try:
-        cfg = json.loads((Path(__file__).parent / "data" / "gil_config.json")
+        cfg = json.loads((_gil_data() / "gil_config.json")
                          .read_text(encoding="utf-8"))
         return bool(cfg.get("autonomous_mode", True))
     except Exception:
@@ -56,7 +57,7 @@ def is_enabled() -> bool:
 
 def set_enabled(on: bool) -> None:
     try:
-        p = Path(__file__).parent / "data" / "gil_config.json"
+        p = _gil_data() / "gil_config.json"
         cfg = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
         cfg["autonomous_mode"] = bool(on)
         p.write_text(json.dumps(cfg, indent=2), encoding="utf-8")

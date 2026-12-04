@@ -5,6 +5,7 @@ Google Calendar integration: read events and create new ones.
 Reuses gmail_credentials.json — run setup once:
     python gcalendar.py --setup
 """
+from gilplat import data_dir as _gil_data
 
 import os
 import re
@@ -12,7 +13,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-_DATA       = Path(__file__).parent / "data"
+_DATA       = _gil_data()
 _TOKEN_FILE = _DATA / "calendar_token.json"
 _CREDS_FILE = _DATA / "gmail_credentials.json"   # same OAuth app as Gmail
 

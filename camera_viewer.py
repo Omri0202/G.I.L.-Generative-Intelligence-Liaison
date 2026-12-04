@@ -17,6 +17,7 @@ Outputs:
                    while PREVIEW_FLAG is being touched (i.e. the setup is open)
   RESULT_FILE   -- last fired action result (written by gestures.py, read here)
 """
+from gilplat import data_dir as _gil_data
 
 import cv2
 import os
@@ -54,7 +55,7 @@ DISPLAY_H    = 480
 SIDEBAR_W    = 232
 WIN_W        = DISPLAY_W + SIDEBAR_W   # 872
 
-_MODEL_FILE = Path(__file__).parent / "data" / "hand_landmarker.task"
+_MODEL_FILE = _gil_data() / "hand_landmarker.task"
 _MODEL_URL  = (
     "https://storage.googleapis.com/mediapipe-models/"
     "hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"

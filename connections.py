@@ -19,6 +19,7 @@ stale, and a hub that reports yesterday's success is worse than no hub at all.
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import os
 import time
@@ -29,7 +30,7 @@ from logger import get as _get_log
 log = _get_log("connections")
 
 ROOT = Path(__file__).parent
-DATA = ROOT / "data"
+DATA = _gil_data()
 
 #: status() results are cached briefly — the panel polls, and an OAuth probe
 #: that hits the network on every repaint would make the UI crawl.

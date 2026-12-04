@@ -19,6 +19,7 @@ written by vigil_cloud_setup.py and never committed.
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import json
 import os
@@ -35,7 +36,7 @@ from logger import get as _get_log
 log = _get_log("vigil.link")
 
 ROOT = Path(__file__).parent
-CONFIG = ROOT / "data" / "vigil_cloud.json"
+CONFIG = _gil_data() / "vigil_cloud.json"
 _REAL_CONFIG = CONFIG
 PRESENCE_SECS = 20
 RETRY_SECS = (2, 5, 10, 30, 60)

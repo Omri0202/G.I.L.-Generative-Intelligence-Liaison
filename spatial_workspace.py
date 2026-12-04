@@ -15,6 +15,7 @@ should feel like somewhere you went, not a window you opened.
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import ctypes
 import math
@@ -31,7 +32,7 @@ import win32gui
 import spatial_mirror as sm
 
 ROOT = Path(__file__).parent
-TUTORIAL_FLAG = ROOT / "data" / "spatial_tutorial_done"
+TUTORIAL_FLAG = _gil_data() / "spatial_tutorial_done"
 
 # ── palette ───────────────────────────────────────────────────────────────────
 # Cool, deep, low-chroma so the real window content is the brightest thing on
@@ -770,7 +771,7 @@ class Workspace:
             self._faults += 1
             try:
                 import traceback
-                (ROOT / "data" / "spatial_errors.log").open("a", encoding="utf-8")\
+                (_gil_data() / "spatial_errors.log").open("a", encoding="utf-8")\
                     .write(f"\n--- frame {self.tick} ---\n{traceback.format_exc()}")
             except Exception:
                 pass

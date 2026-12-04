@@ -3,6 +3,7 @@ voice.py — Project G.I.L.
 Text-to-Speech output.
 Priority: ElevenLabs (if key set) → edge-tts (en-GB-RyanNeural, free) → SAPI fallback.
 """
+from gilplat import data_dir as _gil_data
 
 import asyncio
 import os
@@ -12,6 +13,7 @@ import tempfile
 import threading
 import time
 import ctypes
+from gilplat import IS_MAC
 from logger import get as _get_log
 
 log = _get_log("voice")
@@ -32,7 +34,7 @@ def _load_voice() -> str:
     try:
         import json
         from pathlib import Path
-        with open(Path(__file__).parent / "data" / "gil_config.json") as f:
+        with open(_gil_data() / "gil_config.json") as f:
             return json.load(f).get("tts_voice", "en-GB-RyanNeural")
     except Exception:
         return "en-GB-RyanNeural"
@@ -135,6 +137,12 @@ def speak(text: str) -> bool:
 def stop_speaking() -> None:
     """Interrupt any ongoing TTS playback immediately."""
     _stop_flag[0] = True   # polling loop in _play_mp3_winmm picks this up within 50 ms
+    if IS_MAC:
+        try:
+            from mac import voice_out
+            voice_out.stop()
+        except Exception:
+            pass
     try:
         from ears import unmute
         unmute()
@@ -244,6 +252,10 @@ def _play_mp3_winmm(filepath: str) -> None:
     """Play MP3 via WinMM MCI. Polls every 50 ms so stop_speaking() cuts it instantly."""
     if _stop_flag[0]:
         return
+    if IS_MAC:
+        from mac import voice_out
+        voice_out.play_file(filepath, lambda: _stop_flag[0])
+        return
     winmm = ctypes.WinDLL("winmm")
     abs_path = os.path.abspath(filepath).replace("/", "\\")
     try:
@@ -280,6 +292,8 @@ _PREFERRED_VOICES = [
 
 
 def _resolve_sapi_voice() -> str | None:
+    if IS_MAC:
+        return None
     global _SAPI_VOICE_NAME
     if _SAPI_VOICE_NAME is not None:
         return _SAPI_VOICE_NAME
@@ -307,6 +321,10 @@ def _resolve_sapi_voice() -> str | None:
 
 
 def _speak_sapi(text: str) -> None:
+    if IS_MAC:                 # no SAPI on a Mac: its own voice, `say`
+        from mac import voice_out
+        voice_out.say(text, lambda: _stop_flag[0])
+        return
     safe       = text.replace("'", "''")
     voice_name = _resolve_sapi_voice()
     select_cmd = f"$s.SelectVoice('{voice_name}'); " if voice_name else ""

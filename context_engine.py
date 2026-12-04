@@ -6,7 +6,6 @@ for app/file/URL/CWD and feeds into every brain call.
 """
 
 import ctypes
-import ctypes.wintypes
 import re
 import threading
 import time
@@ -15,12 +14,18 @@ from typing import Callable
 
 import psutil
 
+from gilplat import IS_MAC
+
+if not IS_MAC:
+    import ctypes.wintypes
+
 # ── Constants ───────────────────────────────────────────────────────────────────
 
 _POLL_INTERVAL = 2.0   # seconds between polls
 
-_BROWSER_APPS = {"chrome", "msedge", "firefox", "opera", "brave", "vivaldi"}
-_TERMINAL_APPS = {"windowsterminal", "cmd", "powershell", "pwsh", "alacritty", "wt"}
+_BROWSER_APPS = {"chrome", "msedge", "firefox", "opera", "brave", "vivaldi", "safari"}
+_TERMINAL_APPS = {"windowsterminal", "cmd", "powershell", "pwsh", "alacritty", "wt",
+                  "terminal", "iterm2", "warp", "kitty", "hyper", "ghostty"}
 _EDITOR_APPS = {
     "code":           "VS Code",
     "pycharm64":      "PyCharm",
@@ -30,6 +35,7 @@ _EDITOR_APPS = {
     "sublime_text":   "Sublime Text",
     "atom":           "Atom",
     "cursor":         "Cursor",
+    "xcode":          "Xcode",
 }
 _BROWSER_NAMES = {
     "chrome": "Chrome",
@@ -37,7 +43,22 @@ _BROWSER_NAMES = {
     "firefox": "Firefox",
     "opera": "Opera",
     "brave": "Brave",
+    "safari": "Safari",
 }
+
+#: What the Mac calls its apps -> the short names this module knows them by.
+_MAC_PROC_KEYS = {
+    "google chrome": "chrome", "microsoft edge": "msedge", "brave browser": "brave", "firefox": "firefox",
+    "safari": "safari", "opera": "opera", "vivaldi": "vivaldi", "code": "code", "visual studio code": "code",
+    "cursor": "cursor", "pycharm": "pycharm64", "pycharm ce": "pycharm64", "intellij idea": "idea64",
+    "sublime text": "sublime_text", "xcode": "xcode", "terminal": "terminal", "iterm2": "iterm2", "iterm": "iterm2",
+}
+
+
+def mac_proc_key(app_name: str) -> str:
+    """'Google Chrome' -> 'chrome'. An app this module has no special case for keeps its own name."""
+    low = (app_name or "").strip().lower()
+    return _MAC_PROC_KEYS.get(low, low)
 
 _SYSTEM_PROCS = {
     "system","registry","smss","csrss","wininit","services","lsass",
@@ -69,9 +90,12 @@ _listeners: list[Callable] = []    # called when context changes
 
 # ── Win32 helpers ─────────────────────────────────────────────────────────────
 
-_user32 = ctypes.windll.user32
+_user32 = None if IS_MAC else ctypes.windll.user32
 
 def _get_foreground_title() -> str:
+    if IS_MAC:
+        from mac import desktop
+        return desktop.foreground_title()
     hwnd   = _user32.GetForegroundWindow()
     length = _user32.GetWindowTextLengthW(hwnd)
     if length <= 0:
@@ -82,6 +106,9 @@ def _get_foreground_title() -> str:
 
 
 def _get_foreground_pid() -> int:
+    if IS_MAC:
+        from mac import desktop
+        return desktop.foreground_pid()
     hwnd  = _user32.GetForegroundWindow()
     pid   = ctypes.wintypes.DWORD()
     _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
@@ -89,6 +116,9 @@ def _get_foreground_pid() -> int:
 
 
 def _get_proc_name(pid: int) -> str:
+    if IS_MAC:
+        from mac import desktop
+        return mac_proc_key(desktop.foreground_app())
     try:
         return psutil.Process(pid).name().replace(".exe", "").lower()
     except Exception:
@@ -96,6 +126,9 @@ def _get_proc_name(pid: int) -> str:
 
 
 def _read_clipboard() -> str:
+    if IS_MAC:
+        from mac import desktop
+        return desktop.clipboard_get(400)    # capped at 400 chars, like the Windows one
     CF_UNICODETEXT = 13
     try:
         if not _user32.OpenClipboard(None):
@@ -123,6 +156,9 @@ def _read_clipboard() -> str:
 
 
 def _get_running_user_apps() -> list[str]:
+    if IS_MAC:
+        from mac import desktop
+        return desktop.running_apps(22)
     seen: set[str] = set()
     apps: list[str] = []
     try:
@@ -158,7 +194,7 @@ def _parse_browser(title: str, app_proc: str) -> dict:
     result = {"url": "", "file": ""}
     # strip browser suffix
     for suffix in (" - Google Chrome", " - Microsoft Edge", " — Mozilla Firefox",
-                   " - Firefox", " - Opera", " - Brave"):
+                   " - Firefox", " - Opera", " - Brave", " — Safari", " - Safari"):
         if title.endswith(suffix):
             title = title[:-len(suffix)].strip()
             break
@@ -170,6 +206,8 @@ def _parse_terminal(title: str) -> dict:
     result = {"cwd": "", "file": ""}
     # Windows Terminal / PowerShell shows CWD as title or "PS C:\path>"
     cwd_match = re.search(r"[A-Za-z]:\\[^\r\n>]*", title)
+    if not cwd_match and IS_MAC:
+        cwd_match = re.search(r"(?:~|/Users/|/Volumes/|/private/|/opt/|/usr/)[^\s:\r\n]*", title)
     if cwd_match:
         result["cwd"] = cwd_match.group(0).rstrip()
     elif title and title not in {"Windows PowerShell", "Command Prompt", "PowerShell"}:

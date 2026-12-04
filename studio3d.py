@@ -7,6 +7,7 @@ Two rendering modes:
 In SCENE mode, the HTML template pre-defines high-quality helper functions
 (makeTree, makeBuilding, makePerson, etc.). The LLM only decides placement.
 """
+from gilplat import data_dir as _gil_data
 
 import os
 import re
@@ -26,7 +27,7 @@ if not _PYTHONW.exists():
 GROQ_URL      = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_3D_MODEL = "openai/gpt-oss-120b"   # deepseek-r1-distill was retired; the strongest coder left
 
-_VENDOR_DIR = Path(__file__).parent / "data" / "vendor"
+_VENDOR_DIR = _gil_data() / "vendor"
 _LIBS = {
     "three.min.js":     "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js",
     "OrbitControls.js": "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js",
@@ -827,7 +828,7 @@ def open_studio(description: str, variant: int = 1, project_name: str = "") -> s
             orbit_url  = lib_urls.get("OrbitControls.js",""),
         )
 
-    data_dir  = Path(__file__).parent / "data" / "3d_projects"
+    data_dir  = _gil_data() / "3d_projects"
     data_dir.mkdir(parents=True, exist_ok=True)
     html_path = data_dir / f"{safe}_{date_str}_v1.html"
     html_path.write_text(html, encoding="utf-8")

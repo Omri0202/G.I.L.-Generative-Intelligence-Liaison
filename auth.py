@@ -3,7 +3,14 @@ auth.py — Project G.I.L.
 Handles the login GUI and SQLite credential management.
 """
 
-import customtkinter as ctk
+try:
+    import customtkinter as ctk
+    _TkBase = ctk.CTk
+except ImportError:            # the Mac app has no Tk: the pages are web pages; only the stand-in is needed
+    ctk = None
+
+    class _TkBase:                       # lets this file load; LoginWindow itself is never opened on a Mac
+        pass
 import sqlite3
 import hashlib
 import os
@@ -15,7 +22,9 @@ from pathlib import Path
 
 # ── Database configuration ───────────────────────────────────────────────────
 
-DB_PATH = Path(__file__).parent / "database" / "gil.db"
+from gilplat import db_dir as _gil_db_dir
+
+DB_PATH = _gil_db_dir() / "gil.db"
 
 
 def _get_connection() -> sqlite3.Connection:
@@ -179,7 +188,7 @@ def verify_credentials(username: str, password: str) -> bool:
 
 # ── Login GUI ─────────────────────────────────────────────────────────────────
 
-class LoginWindow(ctk.CTk):
+class LoginWindow(_TkBase):
     """
     Dark-themed CustomTkinter login window.
     Sets self.authenticated_user on success, then closes itself.
@@ -479,6 +488,10 @@ def run_login(force: bool = False) -> str | None:
         if web:
             save_session(web)
         return web or None
+
+    from gilplat import IS_MAC
+    if IS_MAC:                         # no Tk window on a Mac: the caller asks with a plain macOS dialog instead
+        return None
 
     app = LoginWindow()
     app.mainloop()

@@ -12,6 +12,7 @@ data/ — never committed, never bundled into a build.
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import base64
 import json
@@ -26,8 +27,8 @@ from logger import get as _get_log
 log = _get_log("phone.push")
 
 ROOT = Path(__file__).parent
-KEY_FILE = ROOT / "data" / "vigil_vapid.pem"
-SUBS_FILE = ROOT / "data" / "vigil_push.json"
+KEY_FILE = _gil_data() / "vigil_vapid.pem"
+SUBS_FILE = _gil_data() / "vigil_push.json"
 _REAL_SUBS = SUBS_FILE
 #: The contact push services ask senders for. py_vapid takes only a mailto:
 #: or a bare https host; a no-reply address keeps the user's own out of it.

@@ -6,6 +6,7 @@ Uses the FLUX model (state-of-the-art, rivals Midjourney quality).
 Supports photorealistic, artistic, and stylised prompts.
 Images are saved to data/generated_images/ and opened in Windows Photo Viewer.
 """
+from gilplat import data_dir as _gil_data
 
 import time
 import random
@@ -15,7 +16,7 @@ from pathlib import Path
 from logger import get as _get_log
 
 log      = _get_log("image_gen")
-OUT_DIR  = Path(__file__).parent / "data" / "generated_images"
+OUT_DIR  = _gil_data() / "generated_images"
 
 # Default dimensions — matches 1024×1024 FLUX output quality sweet spot
 DEFAULT_W = 1024

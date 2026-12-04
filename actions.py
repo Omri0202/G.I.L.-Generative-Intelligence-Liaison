@@ -3,6 +3,7 @@ actions.py — Project G.I.L.
 System automation: dynamic app launcher, credential-based sign-in,
 web navigation, hardware diagnostics, and screen capture.
 """
+from gilplat import data_dir as _gil_data
 
 import os
 import re
@@ -10,7 +11,10 @@ import glob
 import json
 import time
 import ctypes
-import winreg
+try:
+    import winreg
+except ImportError:        # not Windows (the Mac app)
+    winreg = None
 import subprocess
 import webbrowser
 import urllib.parse
@@ -18,10 +22,21 @@ import psutil
 from datetime import datetime
 from pathlib import Path
 
+from gilplat import IS_MAC
+
+
+def _desk():
+    """The Mac desktop layer (mac/desktop.py). Only ever called on a Mac."""
+    from mac import desktop
+    return desktop
+
 
 # ── Secure clipboard helpers (avoids keystroke logging) ───────────────────────
 
 def _set_clipboard(text: str) -> None:
+    if IS_MAC:
+        _desk().clipboard_set(text)
+        return
     CF_UNICODETEXT = 13
     u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
     encoded = (text + "\0").encode("utf-16-le")
@@ -38,6 +53,9 @@ def _set_clipboard(text: str) -> None:
 
 
 def _clear_clipboard() -> None:
+    if IS_MAC:
+        _desk().clipboard_clear()
+        return
     u32 = ctypes.windll.user32
     u32.OpenClipboard(None)
     try:
@@ -66,6 +84,12 @@ _INDEX_BUILT = False
 def _build_app_index() -> None:
     global _APP_INDEX, _INDEX_BUILT
     index = {}
+
+    if IS_MAC:
+        _APP_INDEX   = _desk().app_index()
+        _INDEX_BUILT = True
+        print(f"[G.I.L. ACTIONS] App index built: {len(_APP_INDEX)} entries.")
+        return
 
     start_dirs = [
         os.path.expandvars(r"%ProgramData%\Microsoft\Windows\Start Menu\Programs"),
@@ -186,7 +210,7 @@ SIGNIN_URLS = {
 # ── LG TV control ─────────────────────────────────────────────────────────────
 _TV_IP       = "192.168.68.65"
 _TV_MAC      = "64:CB:E9:BA:3F:DE"
-_TV_KEY_PATH = Path(__file__).parent / "data" / "lg_tv_key.json"
+_TV_KEY_PATH = _gil_data() / "lg_tv_key.json"
 
 
 def _wake_on_lan(mac: str) -> None:
@@ -426,6 +450,8 @@ def _launch_store_app(target: str) -> bool:
     """Start a Microsoft Store app (Spotify, WhatsApp…). They have no .lnk or .exe to run — the
     files in their WindowsApps package folder can't be started directly — so Windows launches
     them by app id, which Get-StartApps lists."""
+    if IS_MAC:
+        return False                                                    # there are no Store apps on a Mac
     name = re.sub(r"[^\w .+-]", "", str(target))[:40].strip()      # a plain app name: nothing PowerShell could act on
     if len(name) < 3:
         return False
@@ -454,8 +480,32 @@ def _launch_store_app(target: str) -> bool:
         return False
 
 
+def _open_app_mac(target: str, path: str | None) -> str:
+    """open_app on a Mac: the app the index found, else a web version, else `open -a <name>`."""
+    desk = _desk()
+    if path and desk.open_app_path(path):
+        print(f"[G.I.L. ACTIONS] Opened: {path}")
+        return f"Launched {target}."
+    key = target.lower().strip()
+    if key in WEB_FALLBACKS:
+        webbrowser.open(WEB_FALLBACKS[key])
+        return f"Opened {target} in browser."
+    if _has_shell_meta(target) or target.strip().startswith("-"):
+        print(f"[G.I.L. ACTIONS] Refused launch with shell metacharacters: {target}")
+        return f"Could not find {target}."
+    from mac import links
+    ok, _ = links.open_app(target)
+    if ok:
+        return f"Attempted to launch {target}."
+    _stubborn_speak(f"The system is being stubborn with {target}. I'll keep trying.")
+    return f"Could not find {target}."
+
+
 def open_app(target: str) -> str:
     path = _find_app(target)
+
+    if IS_MAC:
+        return _open_app_mac(target, path)
 
     if path and "\\windowsapps\\" in path.lower():
         # A Store app's package folder (all the app index finds for Spotify is its spotify_cli.exe).
@@ -499,6 +549,11 @@ def open_app(target: str) -> str:
 
 def open_url(target: str) -> str:
     """Open a URL. Tries webbrowser first, then os.startfile, then shell as fallback."""
+    if IS_MAC:
+        if _desk().open_url(target) or webbrowser.open(target):
+            return f"Opened {target}"
+        _stubborn_speak("Browser failed to launch. Trying an alternative method now.")
+        return f"Failed to open {target}"
     try:
         result = webbrowser.open(target)
         if result:
@@ -531,7 +586,8 @@ def open_url(target: str) -> str:
 
 def sign_in(service: str) -> str:
     from credentials import get_credential
-    import pyautogui
+    if not IS_MAC:
+        import pyautogui
 
     cred = get_credential(service)
     if not cred:
@@ -546,7 +602,9 @@ def sign_in(service: str) -> str:
         webbrowser.open(url)
     else:
         app_path = _find_app(service)
-        if app_path:
+        if app_path and IS_MAC:
+            _desk().open_app_path(app_path)
+        elif app_path:
             os.startfile(app_path)
         else:
             webbrowser.open(
@@ -555,6 +613,22 @@ def sign_in(service: str) -> str:
 
     print(f"[G.I.L. ACTIONS] Waiting for {service} to load...")
     time.sleep(3.5)
+
+    if IS_MAC:
+        desk = _desk()
+        try:
+            for text, last in ((username, False), (password, True)):
+                desk.clipboard_set(text)
+                ok, why = desk.hotkey("cmd", "a")
+                if not ok:
+                    return why
+                desk.hotkey("cmd", "v")
+                time.sleep(0.15)
+                desk.hotkey("return" if last else "tab")
+                time.sleep(0.3)
+        finally:
+            _clear_clipboard()
+        return f"Signed in to {service}."
 
     try:
         _set_clipboard(username)
@@ -614,6 +688,15 @@ def _handle_vitals() -> str:
 # ── Screenshot ────────────────────────────────────────────────────────────────
 
 def _handle_screenshot() -> str:
+    if IS_MAC:
+        from mac import system as _sys
+        folder = _sys.pictures_dir()
+        ok, msg = _sys.screenshot(folder)
+        if not ok:
+            print(f"[G.I.L. ACTIONS] Screenshot failed: {msg}")
+            return ""
+        newest = sorted(folder.glob("GIL_*.png"), key=lambda f: f.stat().st_mtime)
+        return newest[-1].name if newest else msg
     try:
         import pyautogui
         pics = os.path.join(os.path.expanduser("~"), "Pictures")
@@ -676,6 +759,10 @@ def build_project(description: str, project_name: str = "") -> bool:
         return True
 
     dir_str  = str(project_dir)
+    if IS_MAC:
+        ok = _desk().open_terminal("cat TASK.md | claude -p --dangerously-skip-permissions", cwd=dir_str)
+        print(f"[G.I.L. BUILD] {'Spawned' if ok else 'Could not spawn'} terminal for '{project_name}'.")
+        return ok
     cmd_body = f'cd /d "{dir_str}" && type TASK.md | claude -p --dangerously-skip-permissions'
 
     for launcher in [
@@ -697,6 +784,8 @@ def build_project(description: str, project_name: str = "") -> bool:
 
 def open_terminal(command: str = "") -> bool:
     """Open a new terminal window, optionally running a command."""
+    if IS_MAC:
+        return _desk().open_terminal(command)
     for launcher in (
         ["wt", "cmd", "/k", command] if command else ["wt"],
         ["cmd", "/c", "start", "cmd", "/k", command] if command else ["cmd", "/c", "start", "cmd"],
@@ -716,6 +805,8 @@ def open_terminal(command: str = "") -> bool:
 
 def get_spotify_now_playing() -> str | None:
     """Read the currently playing track from Spotify's window title."""
+    if IS_MAC:
+        return _desk().now_playing()
     try:
         result = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command",
@@ -895,6 +986,8 @@ def identify_song(on_result: callable) -> None:
 
 def focus_window(app_name: str) -> str:
     """Bring a named app window to the foreground."""
+    if IS_MAC:
+        return _desk().focus_app(app_name)[1]
     import ctypes
     user32 = ctypes.windll.user32
     found  = [None]
@@ -920,6 +1013,8 @@ def focus_window(app_name: str) -> str:
 
 def arrange_windows(app1: str, app2: str = "") -> str:
     """Tile two apps side by side using Win+Left / Win+Right."""
+    if IS_MAC:
+        return _desk().arrange_windows(app1, app2)[1]
     import pyautogui
     if app1:
         focus_window(app1)
@@ -935,6 +1030,8 @@ def arrange_windows(app1: str, app2: str = "") -> str:
 
 def close_window(app_name: str) -> str:
     """Close a named app window gracefully."""
+    if IS_MAC:
+        return _desk().quit_app(app_name)[1]
     for proc in psutil.process_iter(["name", "pid"]):
         if app_name.lower() in (proc.info.get("name") or "").lower():
             try:
@@ -947,6 +1044,9 @@ def close_window(app_name: str) -> str:
 
 def minimize_all() -> str:
     """Show desktop (Win+D)."""
+    if IS_MAC:
+        from mac import system as _sys
+        return _sys.show_desktop()[1]
     import pyautogui
     pyautogui.hotkey("win", "d")
     return "Showing desktop."
@@ -954,6 +1054,8 @@ def minimize_all() -> str:
 
 def maximize_window(app_name: str) -> str:
     """Maximize a named app window."""
+    if IS_MAC:
+        return _desk().maximize_window(app_name)[1]
     import ctypes
     user32 = ctypes.windll.user32
 
@@ -983,6 +1085,10 @@ def open_file(path: str) -> str:
         else:
             return f"File not found: {path}"
     try:
+        if IS_MAC:
+            if not _desk().open_path(expanded):
+                return f"Could not open {path}"
+            return f"Opened: {expanded}"
         os.startfile(expanded)
         return f"Opened: {expanded}"
     except Exception as exc:

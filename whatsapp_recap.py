@@ -5,12 +5,13 @@ Reads unread WhatsApp messages via WhatsApp Web + Playwright.
 First run: opens a browser window — scan the QR code once.
 After that: runs silently in the background, no QR needed.
 """
+from gilplat import data_dir as _gil_data
 
 import threading
 import time
 from pathlib import Path
 
-_PROFILE_DIR  = Path(__file__).parent / "data" / "whatsapp_profile"
+_PROFILE_DIR  = _gil_data() / "whatsapp_profile"
 _SESSION_FILE = _PROFILE_DIR / ".session_ok"
 _WA_URL       = "https://web.whatsapp.com"
 

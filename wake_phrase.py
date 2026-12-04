@@ -3,6 +3,7 @@ wake_phrase.py — G.I.L.
 Wake phrase detection, stripping, and edit-distance helpers.
 Pure functions — no shared state, safe to import from anywhere.
 """
+from gilplat import data_dir as _gil_data
 
 import json
 from pathlib import Path
@@ -42,7 +43,7 @@ def edit_distance(a: str, b: str) -> int:
 
 def load_wake_phrase() -> str:
     try:
-        cfg = Path(__file__).parent / "data" / "gil_config.json"
+        cfg = _gil_data() / "gil_config.json"
         return json.loads(cfg.read_text()).get("wake_phrase", "").lower().strip()
     except Exception:
         return ""

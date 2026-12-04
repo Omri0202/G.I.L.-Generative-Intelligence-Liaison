@@ -10,6 +10,7 @@ save_message(s, text)   → 'user' or 'gil'
 load_recent(n)          → list[dict] oldest-first
 end_session()           → call on shutdown (optional, for clean ended_at)
 """
+from gilplat import data_dir as _gil_data
 
 import sqlite3
 import threading
@@ -17,7 +18,7 @@ import time
 import uuid
 from pathlib import Path
 
-DB_PATH = Path(__file__).parent / "data" / "chat_history.db"
+DB_PATH = _gil_data() / "chat_history.db"
 
 _lock              = threading.Lock()
 _current_session   = ""   # set by init_session()

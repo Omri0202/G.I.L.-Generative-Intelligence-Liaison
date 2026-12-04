@@ -7,6 +7,7 @@ Three layers:
 2. Session    — last task, last active (lightweight KV in same DB)
 3. Extraction — background Groq call after every turn to learn automatically
 """
+from gilplat import data_dir as _gil_data
 
 import json
 import sqlite3
@@ -15,7 +16,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-DB_PATH = Path(__file__).parent / "data" / "gil_brain.db"
+DB_PATH = _gil_data() / "gil_brain.db"
 
 
 # ── DB init ───────────────────────────────────────────────────────────────────
@@ -317,6 +318,9 @@ def _run_extraction(user_text: str, gil_response: str) -> None:
         f"GIL: {gil_response}\n\n"
         "JSON array:"
     )
+    from gilplat import user_name
+    head, sep, tail = prompt.partition("\n\nUser: ")      # only the instructions name the person, never what they typed
+    prompt = head.replace("Omri", user_name()) + sep + tail
     try:
         import requests
         resp = requests.post(
@@ -427,7 +431,8 @@ def _announce_db_error_once() -> None:
     print("[G.I.L. MEMORY] Announcing scheduler error and rebooting module.")
     try:
         from voice import speak
-        speak("Apologies, Omri. The scheduler database is unresponsive. I'm rebooting the module now.")
+        from gilplat import user_name
+        speak(f"Apologies, {user_name()}. The scheduler database is unresponsive. I'm rebooting the module now.")
     except Exception:
         pass
     try:

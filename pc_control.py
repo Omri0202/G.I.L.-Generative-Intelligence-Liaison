@@ -7,8 +7,17 @@ pip install pycaw comtypes
 import ctypes
 import subprocess
 
+from gilplat import IS_MAC
+
+
+def _desk():
+    from mac import desktop
+    return desktop
+
 
 def pc_sleep() -> str:
+    if IS_MAC:
+        return _desk().power("sleep")[1]
     try:
         ctypes.windll.PowrProf.SetSuspendState(0, 1, 0)
     except Exception:
@@ -20,11 +29,15 @@ def pc_sleep() -> str:
 
 
 def pc_lock() -> str:
+    if IS_MAC:
+        return _desk().power("lock")[1]
     ctypes.windll.user32.LockWorkStation()
     return "Workstation locked."
 
 
 def pc_restart() -> str:
+    if IS_MAC:
+        return _desk().schedule_power("restart")
     subprocess.run(
         ["shutdown", "/r", "/t", "5"],
         creationflags=subprocess.CREATE_NO_WINDOW,
@@ -33,6 +46,8 @@ def pc_restart() -> str:
 
 
 def pc_shutdown() -> str:
+    if IS_MAC:
+        return _desk().schedule_power("shutdown")
     subprocess.run(
         ["shutdown", "/s", "/t", "5"],
         creationflags=subprocess.CREATE_NO_WINDOW,
@@ -41,6 +56,8 @@ def pc_shutdown() -> str:
 
 
 def cancel_shutdown() -> str:
+    if IS_MAC:
+        return "Shutdown cancelled." if _desk().cancel_power() else "Nothing was scheduled."
     subprocess.run(["shutdown", "/a"], creationflags=subprocess.CREATE_NO_WINDOW)
     return "Shutdown cancelled."
 
@@ -57,6 +74,10 @@ def _get_volume_interface():
 
 
 def get_system_volume() -> int:
+    if IS_MAC:
+        from mac import system
+        vol, _ = system.get_volume()
+        return 50 if vol is None else vol
     try:
         vol = _get_volume_interface()
         return int(vol.GetMasterVolumeLevelScalar() * 100)
@@ -66,6 +87,10 @@ def get_system_volume() -> int:
 
 def set_system_volume(level: int) -> str:
     level = max(0, min(100, level))
+    if IS_MAC:
+        from mac import system
+        ok, msg = system.set_volume(level)
+        return f"Mac volume set to {level}%." if ok else msg
     try:
         vol = _get_volume_interface()
         vol.SetMasterVolumeLevelScalar(level / 100, None)
@@ -77,6 +102,12 @@ def set_system_volume(level: int) -> str:
 
 
 def mute_system() -> str:
+    if IS_MAC:
+        from mac import system
+        _, muted = system.get_volume()
+        if muted:
+            return "Mac muted."
+        return "Mac muted." if system.toggle_mute()[0] else "Mute failed."
     try:
         vol = _get_volume_interface()
         vol.SetMute(1, None)
@@ -86,6 +117,12 @@ def mute_system() -> str:
 
 
 def unmute_system() -> str:
+    if IS_MAC:
+        from mac import system
+        _, muted = system.get_volume()
+        if not muted:
+            return "Mac unmuted."
+        return "Mac unmuted." if system.toggle_mute()[0] else "Unmute failed."
     try:
         vol = _get_volume_interface()
         vol.SetMute(0, None)

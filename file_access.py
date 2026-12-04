@@ -15,6 +15,7 @@ Home-owned, non-system folders under the user profile are pre-trusted for
 READ so ordinary "what's in my Downloads" requests are smooth; anything
 outside (other drives, Windows/System, Program Files) always asks.
 """
+from gilplat import data_dir as _gil_data
 
 import json
 import os
@@ -25,7 +26,7 @@ from logger import get as _get_log
 
 log = _get_log("fileaccess")
 
-_CFG = Path(__file__).parent / "data" / "gil_config.json"
+_CFG = _gil_data() / "gil_config.json"
 _session_grants: set[str] = set()
 _lock = threading.Lock()
 

@@ -3,13 +3,14 @@ learning_projects.py — Project G.I.L.
 Persistent learning project storage — saves conversations, links, and resources
 per subject/project so GIL can pick up exactly where you left off.
 """
+from gilplat import data_dir as _gil_data
 
 import json
 import os
 from datetime import datetime
 from pathlib import Path
 
-_DATA_DIR = Path(__file__).parent / "data" / "learning_projects"
+_DATA_DIR = _gil_data() / "learning_projects"
 _DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 

@@ -18,11 +18,22 @@ Layout:
   on_utterance()                — STT callback, registered with ears.listen_forever
   _manual_activate()            — hotkey / button / clap handler
 """
+from gilplat import data_dir as _gil_data
 
 import re as _re
 import threading
 import time
-import winsound
+
+from gilplat import IS_MAC
+
+try:
+    import winsound
+except ImportError:           # not Windows (the Mac app beeps with a system sound)
+    winsound = None
+
+class _HotkeysDone(Exception):
+    """Not an error: the Mac registered its hotkeys, so the Windows `keyboard` path is skipped."""
+
 
 # ── Imports from other GIL modules ───────────────────────────────────────────
 from fast_paths import (
@@ -214,6 +225,10 @@ class ConversationEngine:
 
         # ── Global hotkeys ────────────────────────────────────────────────────
         try:
+            if IS_MAC:
+                from mac import hotkeys
+                hotkeys.register_defaults(self)
+                raise _HotkeysDone
             import keyboard
             keyboard.add_hotkey("ctrl+shift+g", self._manual_activate, suppress=False)
             keyboard.add_hotkey("ctrl+shift+c",
@@ -221,16 +236,18 @@ class ConversationEngine:
                                 suppress=False)
             keyboard.add_hotkey("ctrl+shift+s", self._visual_inspect, suppress=False)
             log.info("hotkeys registered: Ctrl+Shift+G / Ctrl+Shift+C / Ctrl+Shift+S")
+        except _HotkeysDone:
+            pass
         except Exception:
             log.warning("keyboard library unavailable — hotkeys disabled")
 
         # ── Double-clap wake ──────────────────────────────────────────────────
-        _clap_on = True
+        _clap_on = not IS_MAC        # a Mac keeps the microphone free for the wake phrase unless the person turns claps on
         try:
             import json as _json
             from pathlib import Path as _Path
-            _cfg = _Path(__file__).parent / "data" / "gil_config.json"
-            _clap_on = _json.loads(_cfg.read_text()).get("clap_detect_on", True)
+            _cfg = _gil_data() / "gil_config.json"
+            _clap_on = _json.loads(_cfg.read_text()).get("clap_detect_on", _clap_on)
         except Exception:
             pass
         if _clap_on:
@@ -288,7 +305,11 @@ class ConversationEngine:
 
         def _go():
             try:
-                winsound.Beep(1100, 180)
+                if IS_MAC:
+                    from mac import desktop
+                    desktop.beep()
+                else:
+                    winsound.Beep(1100, 180)
             except Exception:
                 pass
             time.sleep(0.15)

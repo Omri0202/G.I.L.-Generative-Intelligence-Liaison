@@ -22,6 +22,7 @@ Needs RENDER_API_KEY in .env, and the GitHub CLI signed in.
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import base64
 import json
@@ -36,7 +37,7 @@ from pathlib import Path
 import requests
 
 ROOT = Path(__file__).parent
-DATA = ROOT / "data"
+DATA = _gil_data()
 CONFIG = DATA / "vigil_cloud.json"
 API = "https://api.render.com/v1"
 SERVICE = "gil-vigil"

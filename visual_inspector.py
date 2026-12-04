@@ -22,6 +22,7 @@ Two deliberate architecture notes:
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import base64
 import io
@@ -38,7 +39,7 @@ log = _get_log("visual")
 _GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 # The model itself lives in vision_model.py (single source of truth) — eyes.py,
 # screen_vision.py and dev_screen.py now go through the same provider.
-_SHOT_DIR = Path(__file__).parent / "data" / "screenshots"
+_SHOT_DIR = _gil_data() / "screenshots"
 _KEEP_SHOTS = 20
 
 

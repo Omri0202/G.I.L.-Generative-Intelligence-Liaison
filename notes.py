@@ -2,6 +2,7 @@
 notes.py — Project G.I.L.
 Voice notes (saved to JSON) and clipboard history watcher.
 """
+from gilplat import data_dir as _gil_data
 
 import ctypes
 import json
@@ -10,8 +11,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-_NOTES_FILE = Path(__file__).parent / "data" / "voice_notes.json"
-_CLIP_FILE  = Path(__file__).parent / "data" / "clip_history.json"
+_NOTES_FILE = _gil_data() / "voice_notes.json"
+_CLIP_FILE  = _gil_data() / "clip_history.json"
 _MAX_CLIP   = 50
 
 _watcher_running = [False]
@@ -78,6 +79,10 @@ def _save_clip_history(hist: list) -> None:
 
 
 def _read_clipboard_text() -> str | None:
+    from gilplat import IS_MAC
+    if IS_MAC:
+        from mac import desktop
+        return desktop.clipboard_get() or None
     CF_UNICODETEXT = 13
     u32 = ctypes.windll.user32
     k32 = ctypes.windll.kernel32

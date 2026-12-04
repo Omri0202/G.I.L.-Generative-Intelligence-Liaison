@@ -3,9 +3,9 @@ proactive.py — Project G.I.L.
 Rules-based background intelligence engine.
 Fires non-intrusive suggestions when conditions are met, respecting cooldowns.
 """
+from gilplat import data_dir as _gil_data
 
 import ctypes
-import ctypes.wintypes
 import threading
 import time
 from datetime import datetime
@@ -13,8 +13,14 @@ from typing import Callable
 
 import psutil
 
+from gilplat import IS_MAC, user_name as _user_name
+
 # Cached WINFUNCTYPE callback prototype — must live at module level to avoid GC
-_EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.wintypes.HWND, ctypes.wintypes.LPARAM)
+if IS_MAC:
+    _EnumWindowsProc = None
+else:
+    import ctypes.wintypes
+    _EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.wintypes.HWND, ctypes.wintypes.LPARAM)
 
 # ── Rule registry ─────────────────────────────────────────────────────────────
 
@@ -88,6 +94,13 @@ def _gil_idle_minutes() -> float:
 
 def _has_error_window() -> bool:
     """Very lightweight check — look for common error dialog titles in window list."""
+    if IS_MAC:
+        try:
+            from mac import desktop
+            return desktop.any_window_title_has(("error", "exception", "critical", "fatal", "failed", "crash",
+                                                 "unhandled", "traceback", "runtime error"))
+        except Exception:
+            return False
     try:
         user32 = ctypes.windll.user32
         result = [False]
@@ -238,7 +251,7 @@ def _build_rules() -> list[Rule]:
             cooldown=3600,   # once per hour max
             check=_is_late_night,
             message=lambda: (
-                f"It's {datetime.now().strftime('%I:%M %p')}, Omri. "
+                f"It's {datetime.now().strftime('%I:%M %p')}, {_user_name()}. "
                 "Want to set a stopping point for tonight?"
             ),
         ),
@@ -323,7 +336,7 @@ def _proactive_enabled() -> bool:
     try:
         import json
         from pathlib import Path
-        with open(Path(__file__).parent / "data" / "gil_config.json") as f:
+        with open(_gil_data() / "gil_config.json") as f:
             return json.load(f).get("proactive_on", True)
     except Exception:
         return True

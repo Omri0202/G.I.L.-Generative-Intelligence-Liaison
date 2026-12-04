@@ -10,6 +10,8 @@ from typing import Callable
 
 import psutil
 
+from gilplat import IS_MAC
+
 _MEETING_KEYWORDS = {"zoom", "msteams", "teams", "webex", "gotomeeting", "skype"}
 
 _in_meeting      = [False]
@@ -26,7 +28,23 @@ def is_in_meeting() -> bool:
     return _in_meeting[0]
 
 
+def _detect_mac(names) -> bool:
+    """On a Mac most processes sleep between events, so 'running' means nothing; and Zoom's main program stays
+    open after a meeting ends, so only its meeting helper (CptHost) counts."""
+    for n in names:
+        if n == "cpthost" or n.startswith("cpthost"):
+            return True
+        if any(k in n for k in ("msteams", "webex", "skype", "facetime")) or n in ("microsoft teams", "teams"):
+            return True
+    return False
+
+
 def _detect() -> bool:
+    if IS_MAC:
+        try:
+            return _detect_mac([(p.info.get("name") or "").lower() for p in psutil.process_iter(["name"])])
+        except Exception:
+            return False
     try:
         for proc in psutil.process_iter(["name", "status"]):
             name   = (proc.info.get("name") or "").lower().replace(".exe", "")

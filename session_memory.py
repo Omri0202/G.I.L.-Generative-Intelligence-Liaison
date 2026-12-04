@@ -9,6 +9,7 @@ On startup   → reload them into brain.history so GIL remembers what you were
 Only user + assistant messages are saved — system prompts are not persisted
 because they are rebuilt fresh on every start.
 """
+from gilplat import data_dir as _gil_data
 
 import json
 import time
@@ -16,7 +17,7 @@ from pathlib import Path
 from logger import get as _get_log
 
 log      = _get_log("session_memory")
-_PATH    = Path(__file__).parent / "data" / "session_memory.json"
+_PATH    = _gil_data() / "session_memory.json"
 MAX_PAIRS = 8          # keep last 8 exchange pairs (16 messages max)
 MAX_AGE   = 86_400     # 24 hours — older context is stale and ignored
 

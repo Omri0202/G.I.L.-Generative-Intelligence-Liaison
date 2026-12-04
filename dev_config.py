@@ -3,13 +3,14 @@ dev_config.py — G.I.L.
 Developer mode configuration — reads/writes data/dev_config.json
 and applies settings (GitHub token, editor, etc.) to the environment.
 """
+from gilplat import data_dir as _gil_data
 
 import json
 import os
 import subprocess
 from pathlib import Path
 
-_CFG = Path(__file__).parent / "data" / "dev_config.json"
+_CFG = _gil_data() / "dev_config.json"
 
 
 def _load() -> dict:

@@ -15,6 +15,7 @@ internet with its key checks, and there's no PC under it.
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import logging
 import os
@@ -27,7 +28,7 @@ from pathlib import Path
 os.environ.setdefault("GIL_CLOUD", "1")
 
 ROOT = Path(__file__).parent
-DATA = ROOT / "data"
+DATA = _gil_data()
 SAVE_SECS = 120
 AWAKE_SECS = 300             # the free plan sleeps after 15 min with no visitors
 RESTORE_TRIES = (5, 15, 30, 60, 120)

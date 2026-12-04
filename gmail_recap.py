@@ -7,6 +7,7 @@ Setup (one-time):
   Run `python gmail_recap.py --setup` once to authorize GIL to read your Gmail.
   A credentials.json from Google Cloud Console must be present in data/.
 """
+from gilplat import data_dir as _gil_data
 
 import json
 import os
@@ -14,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-_DATA       = Path(__file__).parent / "data"
+_DATA       = _gil_data()
 _TOKEN_FILE = _DATA / "gmail_token.json"
 _CREDS_FILE = _DATA / "gmail_credentials.json"
 

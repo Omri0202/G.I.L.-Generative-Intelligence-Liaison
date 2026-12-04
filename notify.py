@@ -67,7 +67,14 @@ def _launch(env: dict) -> None:
 
 
 def toast(title: str, body: str, urgency: str = "normal", launch: str = "") -> bool:
-    """Show a Windows toast. Returns False where there's no Windows to show it on."""
+    """Show a Windows toast (a Notification Centre banner on a Mac). False where there is neither."""
+    if sys.platform == "darwin":
+        try:
+            from mac import system
+            return system.notify(_clip(title, TITLE_CHARS), _clip(body, BODY_CHARS))
+        except Exception:
+            log.warning("notification failed", exc_info=True)
+            return False
     if sys.platform != "win32":
         return False
     try:

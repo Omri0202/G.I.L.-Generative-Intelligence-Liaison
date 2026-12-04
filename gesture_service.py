@@ -31,6 +31,7 @@ from pathlib import Path
 
 import gesture_catalog
 import gesture_platform
+import gilplat
 from logger import get as _get_log
 
 log = _get_log("gesture.service")
@@ -433,6 +434,8 @@ class GestureService:
         win = self.window
         if win is None:
             return
+        if gilplat.IS_MAC:        # the Mac's sign is drawn by mac/overlay.py, from the menu-bar app's timer
+            return
         def _make():
             try:
                 import gesture_badge
@@ -607,6 +610,8 @@ class GestureService:
     def _show_badge_ask(self) -> None:
         win = self.window
         if win is None:
+            return
+        if gilplat.IS_MAC:        # the question is asked in the chat and out loud; the Mac sign shows "asking"
             return
         def _make():
             try:

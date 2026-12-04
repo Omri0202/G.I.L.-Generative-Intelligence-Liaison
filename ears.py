@@ -180,9 +180,11 @@ def _record_utterance(max_secs: float = MAX_RECORD_SECS) -> np.ndarray | None:
 
     except sd.PortAudioError as exc:
         print(f"[G.I.L. EARS] PortAudio: {exc}")
+        time.sleep(1.0)        # no microphone / not allowed: don't spin the processor retrying instantly
         return None
     except Exception as exc:
         print(f"[G.I.L. EARS] Record error: {exc}")
+        time.sleep(1.0)
         return None
 
     if speech_count < MIN_SPEECH_CHUNKS:

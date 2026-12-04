@@ -20,6 +20,7 @@ Why it is built the way it is, from measurements on this account:
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import json
 import math
@@ -29,7 +30,7 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).parent
-_LOG = ROOT / "data" / "route_log.jsonl"
+_LOG = _gil_data() / "route_log.jsonl"
 
 
 # ── lanes ─────────────────────────────────────────────────────────────────────
@@ -417,7 +418,7 @@ def auto_enabled() -> bool:
         return bool(gil_config.get("auto_model", False))
     except Exception:
         try:
-            p = ROOT / "data" / "gil_config.json"
+            p = _gil_data() / "gil_config.json"
             return bool(json.loads(p.read_text(encoding="utf-8"))
                         .get("auto_model", False))
         except Exception:
@@ -426,7 +427,7 @@ def auto_enabled() -> bool:
 
 def set_auto(on: bool) -> bool:
     try:
-        p = ROOT / "data" / "gil_config.json"
+        p = _gil_data() / "gil_config.json"
         cfg = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
         cfg["auto_model"] = bool(on)
         p.write_text(json.dumps(cfg, indent=2), encoding="utf-8")

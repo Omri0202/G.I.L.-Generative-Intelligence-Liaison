@@ -11,6 +11,7 @@ page, because at this point in start-up the main web chat doesn't exist yet.
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import base64
 import io
@@ -237,7 +238,14 @@ def _open_fullscreen(url: str):
     Uses its OWN profile dir, not the chat's: sharing one means Chromium hands
     the URL to an already-running instance and our Popen exits immediately, so
     we'd hold a PID that owns nothing and couldn't close the window."""
-    data_dir = Path(__file__).parent / "data" / "_scan_profile"
+    data_dir = _gil_data() / "_scan_profile"
+    from gilplat import IS_MAC
+    if IS_MAC:
+        from mac import window as _mw
+        handle = _mw.launch_window(url, data_dir, fullscreen=True)
+        if handle is None:                      # no Chrome/Edge/Brave: Safari shows the same page in a tab
+            _mw.open_in_default_browser(url)
+        return handle
     for exe in (
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
         r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -266,6 +274,11 @@ def _close(proc):
         return
     if proc.poll() is not None:
         return                      # already exited
+    from gilplat import IS_MAC
+    if IS_MAC:
+        from mac import window as _mw
+        _mw.close_window(proc)
+        return
     try:
         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
                        capture_output=True, timeout=5,

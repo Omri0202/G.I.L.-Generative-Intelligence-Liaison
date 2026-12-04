@@ -16,6 +16,7 @@ How the mask is built (MediaPipe gives landmarks, not a segmentation):
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import json
 import math
@@ -24,7 +25,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-CALIB_FILE = Path(__file__).parent / "data" / "hand_calibration.json"
+CALIB_FILE = _gil_data() / "hand_calibration.json"
 
 # landmark indices
 WRIST = 0

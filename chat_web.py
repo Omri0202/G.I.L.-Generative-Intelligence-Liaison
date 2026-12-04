@@ -12,6 +12,7 @@ Architecture (avoids the tkinter-vs-pywebview main-thread conflict):
   • The Python engine is untouched; WebChat exposes the same surface the old
     tkinter ChatWindow did (add_message / show_typing / on_activity / …).
 """
+from gilplat import data_dir as _gil_data
 
 import base64
 import io
@@ -302,7 +303,14 @@ class WebChat:
             return False
         url = f"http://127.0.0.1:{self._port}/scan"
         import subprocess
-        data_dir = Path(__file__).parent / "data" / "_web_profile"
+        data_dir = _gil_data() / "_web_profile"
+        from gilplat import IS_MAC
+        if IS_MAC:
+            from mac import window as _mw
+            self._scan_handle = _mw.launch_window(url, data_dir, fullscreen=True)
+            if self._scan_handle is None:
+                _mw.open_in_default_browser(url)
+            return True
         for exe in (
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
             r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -326,6 +334,18 @@ class WebChat:
     def _launch_window(self) -> None:
         url = f"http://127.0.0.1:{self._port}/"
         import subprocess
+        from gilplat import IS_MAC
+        if IS_MAC:
+            from mac import window as _mw
+            old = getattr(self, "_window_handle", None)
+            if old is not None and old.poll() is None and self._clients:
+                return                              # the chat is already open
+            handle = _mw.launch_window(url, _gil_data() / "_web_profile")
+            if handle is not None:
+                self._window_handle = handle
+            else:                                   # no Chrome/Edge/Brave: the normal browser (Safari…)
+                _mw.open_in_default_browser(url)
+            return
         for exe in (
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
             r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -333,7 +353,7 @@ class WebChat:
             "msedge", "chrome",
         ):
             try:
-                data_dir = Path(__file__).parent / "data" / "_web_profile"
+                data_dir = _gil_data() / "_web_profile"
                 # Chromium caches an --app window's TASKBAR icon in the profile's
                 # "Web Applications" folder. This profile was first created before
                 # GIL served any icon, so it cached the Edge fallback. Clear that
@@ -618,7 +638,7 @@ class WebChat:
         if len(raw) > 12_000_000:
             return {"ok": False, "error": "That file is too big (max ~12 MB)."}
         try:
-            updir = Path(__file__).parent / "data" / "uploads"
+            updir = _gil_data() / "uploads"
             updir.mkdir(parents=True, exist_ok=True)
             safe = re.sub(r"[^\w.\-]", "_", name or "file")[:80] or "file"
             path = updir / f"{int(time.time() * 1000)}_{safe}"
@@ -1278,7 +1298,7 @@ class WebChat:
     @staticmethod
     def _save_cfg(key, val):
         try:
-            p = Path(__file__).parent / "data" / "gil_config.json"
+            p = _gil_data() / "gil_config.json"
             cfg = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
             cfg[key] = val
             p.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
@@ -1287,7 +1307,7 @@ class WebChat:
 
     def _theme(self) -> str:
         try:
-            cfg = json.loads((Path(__file__).parent / "data" / "gil_config.json")
+            cfg = json.loads((_gil_data() / "gil_config.json")
                              .read_text(encoding="utf-8"))
             return cfg.get("chat_theme", "dark")
         except Exception:

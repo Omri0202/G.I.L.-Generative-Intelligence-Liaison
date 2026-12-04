@@ -3,6 +3,7 @@ gil_brain.py — Project G.I.L.
 Cognitive core. Talks to Groq (gpt-oss-120b by default) with key rotation,
 routing between models, and fallbacks when a model is busy or retired.
 """
+from gilplat import data_dir as _gil_data, user_name as _gil_user, IS_MAC as _gil_is_mac
 
 import json
 import os
@@ -116,7 +117,7 @@ def _load_model() -> str:
     try:
         import json
         from pathlib import Path
-        with open(Path(__file__).parent / "data" / "gil_config.json") as f:
+        with open(_gil_data() / "gil_config.json") as f:
             return json.load(f).get("ai_model", "openai/gpt-oss-120b")
     except Exception:
         return "openai/gpt-oss-120b"
@@ -158,7 +159,7 @@ def set_model(model_id: str) -> bool:
     try:
         import json
         from pathlib import Path
-        p = Path(__file__).parent / "data" / "gil_config.json"
+        p = _gil_data() / "gil_config.json"
         cfg = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
         cfg["ai_model"] = model_id
         p.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
@@ -263,7 +264,7 @@ def _recall_past(user_input: str) -> str:
     try:
         import sqlite3
         from pathlib import Path as _P
-        db = _P(__file__).parent / "data" / "chat_history.db"
+        db = _gil_data() / "chat_history.db"
         if not db.exists():
             return ""
         con = sqlite3.connect(str(db), timeout=2)
@@ -297,14 +298,14 @@ def _load_user_profile() -> str:
     try:
         from pathlib import Path
         import json as _json
-        p = Path(__file__).parent / "data" / "user_profile.json"
+        p = _gil_data() / "user_profile.json"
         data = _json.loads(p.read_text(encoding="utf-8"))
         lines = [
-            f"Name: {data.get('name','Omri')} | Address as: {data.get('address_as','Omri')}",
+            f"Name: {data.get('name', _gil_user())} | Address as: {data.get('address_as', _gil_user())}",
             f"Languages: {', '.join(data.get('fluent_in', ['Hebrew','English']))} (native: {data.get('native_language','Hebrew')})",
             f"Tech: {', '.join(data.get('tech_stack', []))}",
             f"Apps: {', '.join(data.get('daily_apps', []))}",
-            f"Main project: {data.get('main_project', 'Project G.I.L.')}",
+            f"Main project: {data.get('main_project', '' if _gil_is_mac else 'Project G.I.L.')}",
         ]
         prefs = data.get("preferences", {})
         pref_str = " | ".join(f"{k}: {v}" for k, v in prefs.items() if v is not True and v is not False)
@@ -322,6 +323,8 @@ def _load_user_profile() -> str:
             lines.append(f"NEVER do: {'; '.join(dislikes[:3])}")
         return "\n".join(lines)
     except Exception:
+        if _gil_is_mac:
+            return f"Name: {_gil_user()}"
         return "Name: Omri | Hebrew native speaker | Builds Project G.I.L. | Wants sharp JARVIS-style responses"   # rotates on rate limit
 _groq_key_lock  = __import__("threading").Lock()
 
@@ -1457,7 +1460,7 @@ def _health(status: str, model: str, tokens: int = 0, note: str = "") -> None:
     """One line per brain request → data/brain_health.log (proves failures)."""
     try:
         from pathlib import Path as _P
-        p = _P(__file__).parent / "data" / "brain_health.log"
+        p = _gil_data() / "brain_health.log"
         with open(p, "a", encoding="utf-8") as f:
             f.write(f"{datetime.now():%m-%d %H:%M:%S} {status:8s} {model:28s} "
                     f"~{tokens}tok {note[:80]}\n")

@@ -19,6 +19,7 @@ hand — so the HUD is a focus reticle, a live target highlight, and state colou
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import ctypes
 import math
@@ -39,8 +40,8 @@ from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 
 ROOT = Path(__file__).parent
-MODEL = ROOT / "data" / "hand_landmarker.task"
-TUTORIAL_FLAG = ROOT / "data" / "spatial_tutorial_done"
+MODEL = _gil_data() / "hand_landmarker.task"
+TUTORIAL_FLAG = _gil_data() / "spatial_tutorial_done"
 
 CHROMA = "#010203"                    # painted transparent by the window manager
 # the same colour as a Win32 COLORREF (0x00BBGGRR), for SetLayeredWindowAttributes

@@ -11,6 +11,7 @@ in the actual step results.
 
 Mission history is appended to data/missions.json for future recall.
 """
+from gilplat import data_dir as _gil_data
 
 import json
 import threading
@@ -22,7 +23,7 @@ from logger import get as _get_log
 
 log = _get_log("missions")
 
-_HISTORY_FILE = Path(__file__).parent / "data" / "missions.json"
+_HISTORY_FILE = _gil_data() / "missions.json"
 _MAX_STEPS    = 12
 
 

@@ -3,13 +3,14 @@ preferences.py — Project G.I.L.
 Structured user preference storage with confidence scoring.
 Injected into every brain call so GIL remembers how Omri likes things done.
 """
+from gilplat import data_dir as _gil_data
 
 import sqlite3
 import threading
 import time
 from pathlib import Path
 
-DB_PATH = Path(__file__).parent / "data" / "gil_brain.db"
+DB_PATH = _gil_data() / "gil_brain.db"
 _lock   = threading.Lock()
 
 # ── DB init ───────────────────────────────────────────────────────────────────

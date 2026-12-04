@@ -3,6 +3,7 @@ goal_tracker.py — Project G.I.L.
 Tracks what the user is currently working on across sessions.
 GIL asks once when context switches, stores the answer, injects it into every brain call.
 """
+from gilplat import data_dir as _gil_data
 
 import sqlite3
 import threading
@@ -11,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-DB_PATH = Path(__file__).parent / "data" / "gil_brain.db"
+DB_PATH = _gil_data() / "gil_brain.db"
 _lock   = threading.Lock()
 
 # ── DB init ───────────────────────────────────────────────────────────────────

@@ -3,6 +3,7 @@ reminders.py — Project G.I.L.
 Voice-triggered reminders with spoken alerts.
 Supports: "remind me to X in N minutes/hours" and "remind me to X at HH:MM"
 """
+from gilplat import data_dir as _gil_data
 
 import json
 import re
@@ -12,7 +13,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-_DATA_FILE                               = Path(__file__).parent / "data" / "reminders.json"
+_DATA_FILE                               = _gil_data() / "reminders.json"
 _speak_callback: Callable[[str], None] | None = None
 _window_ref                              = None
 

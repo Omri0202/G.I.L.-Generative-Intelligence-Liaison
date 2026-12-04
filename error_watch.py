@@ -10,6 +10,7 @@ fix_error → code-agent flow (approval before every change).
 Cheap by design: only fires the vision model when a *new* error signature
 shows up, and rate-limited so it never nags.
 """
+from gilplat import data_dir as _gil_data
 
 import threading
 import time
@@ -52,7 +53,7 @@ class ErrorWatcher:
         try:
             import json
             from pathlib import Path
-            cfg = json.loads((Path(__file__).parent / "data" / "gil_config.json")
+            cfg = json.loads((_gil_data() / "gil_config.json")
                              .read_text(encoding="utf-8"))
             return bool(cfg.get("proactive_fix", True))
         except Exception:

@@ -36,6 +36,7 @@ makes through Groq, as everywhere else.
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import base64
 import ctypes
@@ -69,10 +70,10 @@ log = _get_log("vigil.chat")
 ROOT = Path(__file__).parent
 WEB = ROOT / "web_chat"
 PAGE = WEB / "vigil.html"
-DB_PATH = ROOT / "data" / "vigil_chat.db"
-VOICE_DIR = ROOT / "data" / "vigil_voice"
-PROFILE = ROOT / "data" / "_vigil_profile"
-PORT_FILE = ROOT / "data" / "_vigil_port.txt"
+DB_PATH = _gil_data() / "vigil_chat.db"
+VOICE_DIR = _gil_data() / "vigil_voice"
+PROFILE = _gil_data() / "_vigil_profile"
+PORT_FILE = _gil_data() / "_vigil_port.txt"
 #: One process hosts Vigil — GIL, or the always-on watcher while GIL is closed.
 HOST_MUTEX = "ProjectGIL_VigilHost"
 #: Clicking a Vigil notification opens gil-vigil:open, which focuses this chat.
@@ -1697,7 +1698,7 @@ def _worker() -> None:
 
 def _theme() -> str:
     try:
-        return json.loads((ROOT / "data" / "gil_config.json").read_text(
+        return json.loads((_gil_data() / "gil_config.json").read_text(
             encoding="utf-8")).get("chat_theme", "dark")
     except Exception:
         return "dark"
@@ -1977,7 +1978,7 @@ def api_order_details(details: dict | None = None) -> dict:
         vigil.set_pref("order_details", clean)
     suggest = {}
     try:
-        profile = json.loads((ROOT / "data" / "user_profile.json").read_text(encoding="utf-8"))
+        profile = json.loads((_gil_data() / "user_profile.json").read_text(encoding="utf-8"))
         suggest = {k: str(profile.get(k) or "") for k in ("name", "email")}
     except (OSError, ValueError):
         pass

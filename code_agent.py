@@ -18,6 +18,7 @@ Tools (one JSON action per turn):
 Every step is published to the live activity feed; approvals and the final
 summary land in the chat. Max 20 steps per task.
 """
+from gilplat import data_dir as _gil_data
 
 import json
 import os
@@ -283,7 +284,7 @@ _FALLBACK_MODELS = ("openai/gpt-oss-20b", "qwen/qwen3.8-27b")
 def _agent_models() -> tuple[str, ...]:
     """Model try-order: the user's configured model first, then safe fallbacks."""
     try:
-        cfg = json.loads((Path(__file__).parent / "data" / "gil_config.json")
+        cfg = json.loads((_gil_data() / "gil_config.json")
                          .read_text(encoding="utf-8"))
         pick = str(cfg.get("agent_model", "")).strip()
     except Exception:
@@ -319,7 +320,7 @@ def _agent_speed_mode() -> str:
     v = (os.getenv("GIL_SPEED_MODE") or "").strip().lower()
     if not v:
         try:
-            cfg = json.loads((Path(__file__).parent / "data" / "gil_config.json")
+            cfg = json.loads((_gil_data() / "gil_config.json")
                              .read_text(encoding="utf-8"))
             v = str(cfg.get("agent_speed_mode", "")).strip().lower()
         except Exception:
@@ -383,7 +384,7 @@ def _approval_policy() -> str:
         v = (os.getenv("GIL_APPROVAL_MODE") or "").strip().lower()
     if not v:
         try:
-            cfg = json.loads((Path(__file__).parent / "data" / "gil_config.json")
+            cfg = json.loads((_gil_data() / "gil_config.json")
                              .read_text(encoding="utf-8"))
             v = str(cfg.get("agent_approval_mode", "")).strip().lower()
         except Exception:
@@ -1189,7 +1190,7 @@ def _t_run(cmd: str) -> str:
 
 # ── Checkpoints — every file the agent touches is backed up first ─────────────
 
-_BACKUP_ROOT = Path(__file__).parent / "data" / "agent_backups"
+_BACKUP_ROOT = _gil_data() / "agent_backups"
 # Layered checkpoint model (Feature #8):
 #   _session_backups   — the ACTIVE layer: files touched since the last checkpoint.
 #   _checkpoint_stack  — sealed named restore points, oldest → newest.

@@ -10,6 +10,7 @@ State lives in data/token_usage.json so the daily figure survives restarts.
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import json
 import threading
@@ -21,7 +22,7 @@ from logger import get as _get_log
 
 log = _get_log("tokens")
 
-_FILE = Path(__file__).parent / "data" / "token_usage.json"
+_FILE = _gil_data() / "token_usage.json"
 _lock = threading.Lock()
 
 #: Free-tier ceilings. Per model, since they differ — the vision model has a far

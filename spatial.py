@@ -7,6 +7,7 @@ tracker can never take GIL down with it.
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import subprocess
 import sys
@@ -19,8 +20,8 @@ log = _get_log("spatial")
 ROOT = Path(__file__).parent
 SCRIPT = ROOT / "spatial_overlay.py"
 WORKSPACE = ROOT / "spatial_workspace.py"
-MODEL = ROOT / "data" / "hand_landmarker.task"
-TUTORIAL_FLAG = ROOT / "data" / "spatial_tutorial_done"
+MODEL = _gil_data() / "hand_landmarker.task"
+TUTORIAL_FLAG = _gil_data() / "spatial_tutorial_done"
 
 _proc: subprocess.Popen | None = None
 

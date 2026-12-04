@@ -6,12 +6,13 @@ and an optional follow-up question.
 Action format inside each trigger:
   {"type": "open_app"|"open_url"|"web_search", "target": "..."}
 """
+from gilplat import data_dir as _gil_data
 
 import json
 import os
 import uuid
 
-_PATH = os.path.join(os.path.dirname(__file__), "data", "triggers.json")
+_PATH = str(_gil_data() / "triggers.json")
 
 
 def _load() -> dict:

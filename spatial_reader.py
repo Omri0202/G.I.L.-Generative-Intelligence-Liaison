@@ -8,6 +8,7 @@ only ever opened once.
 """
 
 from __future__ import annotations
+from gilplat import data_dir as _gil_data
 
 import math
 import threading
@@ -22,7 +23,7 @@ from mediapipe.tasks.python import vision
 
 import spatial_hands as sh
 
-MODEL = Path(__file__).parent / "data" / "hand_landmarker.task"
+MODEL = _gil_data() / "hand_landmarker.task"
 
 WRIST, THUMB, INDEX, MIDDLE = 0, 4, 8, 12
 MIDDLE_MCP = 9                       # rigid palm reference; see pinch_ratio()

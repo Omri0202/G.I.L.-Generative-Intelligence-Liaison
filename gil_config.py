@@ -7,6 +7,7 @@ button appeared dead. This helper tolerates corruption — it recovers the first
 valid JSON object it can find — and writes atomically so a config can never be
 left half-written again.
 """
+from gilplat import data_dir as _gil_data
 
 import json
 import re
@@ -17,7 +18,7 @@ from logger import get as _get_log
 
 log = _get_log("config")
 
-_PATH = Path(__file__).parent / "data" / "gil_config.json"
+_PATH = _gil_data() / "gil_config.json"
 _LOCK = threading.Lock()
 
 

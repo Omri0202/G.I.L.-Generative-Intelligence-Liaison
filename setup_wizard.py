@@ -3,6 +3,7 @@ setup_wizard.py - G.I.L. first-run setup.
 Runs automatically the first time GIL launches.
 Collects name, Groq API key, and optional Google auth.
 """
+from gilplat import data_dir as _gil_data
 
 import os
 import sys
@@ -16,10 +17,10 @@ from pathlib import Path
 # ── Paths & colors ────────────────────────────────────────────────────────────
 ROOT        = Path(__file__).parent
 ENV_PATH    = ROOT / ".env"
-PROFILE     = ROOT / "data" / "user_profile.json"
-ICON_PATH   = ROOT / "data" / "gil.ico"
-LOGO_PATH   = ROOT / "data" / "gil_icon_hq.png"
-GCREDS      = ROOT / "data" / "gmail_credentials.json"
+PROFILE     = _gil_data() / "user_profile.json"
+ICON_PATH   = _gil_data() / "gil.ico"
+LOGO_PATH   = _gil_data() / "gil_icon_hq.png"
+GCREDS      = _gil_data() / "gmail_credentials.json"
 
 ACCENT  = "#00BFFF"
 BG      = "#030312"

@@ -25,7 +25,16 @@ from pathlib import Path
 
 import requests
 
+from gilplat import IS_MAC
 from version import VERSION, GITHUB_REPO, ASSET_NAME
+
+
+def _asset_name() -> str:
+    """The file on the release page that matches this computer (the Mac app is one zip per chip)."""
+    if IS_MAC:
+        import platform
+        return "GIL-mac-%s.zip" % ("arm64" if platform.machine() == "arm64" else "x86_64")
+    return ASSET_NAME
 
 _API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 
@@ -74,7 +83,7 @@ def fetch_latest_release() -> dict | None:
             return None              # already up to date
 
         for asset in data.get("assets", []):
-            if asset.get("name", "").lower() == ASSET_NAME.lower():
+            if asset.get("name", "").lower() == _asset_name().lower():
                 return {
                     "version":      latest,
                     "download_url": asset["browser_download_url"],
@@ -96,6 +105,8 @@ def download_and_install(
     Returns (success: bool, message: str).
     on_progress(fraction: float) is called during download.
     """
+    if IS_MAC:
+        return _download_for_mac(download_url, on_progress)
     install_dir = _get_install_dir()
     print(f"[G.I.L. UPDATER] Installing into: {install_dir}")
 
@@ -150,6 +161,31 @@ def download_and_install(
         msg = f"Update failed: {exc}"
         print(f"[G.I.L. UPDATER] {msg}")
         return False, msg
+
+
+def _download_for_mac(download_url: str, on_progress=None) -> tuple[bool, str]:
+    """A Mac app is a signed bundle: files inside it must not be replaced while it runs. So the new version is
+    downloaded to the Downloads folder and shown in Finder; the person opens it and drags it over the old one."""
+    try:
+        dest = Path.home() / "Downloads" / Path(download_url.split("?")[0]).name
+        resp = requests.get(download_url, stream=True, timeout=120)
+        resp.raise_for_status()
+        total, done = int(resp.headers.get("content-length", 0)), 0
+        with open(dest, "wb") as fh:
+            for chunk in resp.iter_content(chunk_size=65536):
+                fh.write(chunk)
+                done += len(chunk)
+                if on_progress and total:
+                    on_progress(done / total)
+        try:
+            from mac import proc
+            proc.run([proc.OPEN, "-R", str(dest)], 8)          # show it in Finder
+        except Exception:
+            pass
+        return True, (f"The new version is in your Downloads folder ({dest.name}). Open it, then drag GIL "
+                      "into Applications and choose Replace.")
+    except Exception as exc:
+        return False, f"Download failed: {type(exc).__name__}. Check the internet and try again."
 
 
 def _get_install_dir() -> Path:

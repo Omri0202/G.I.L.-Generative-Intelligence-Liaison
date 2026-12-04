@@ -2,13 +2,14 @@
 tasks.py — Project G.I.L.
 Project and task management. Persistent JSON storage.
 """
+from gilplat import data_dir as _gil_data
 
 import json
 import os
 import uuid
 from datetime import datetime
 
-_PATH = os.path.join(os.path.dirname(__file__), "data", "tasks.json")
+_PATH = str(_gil_data() / "tasks.json")
 
 
 def _load() -> dict:

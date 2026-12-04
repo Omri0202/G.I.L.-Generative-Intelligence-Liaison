@@ -273,11 +273,15 @@ def _camera_status(text: str, lower: str, eng) -> bool:
     if not any(p in lower for p in _CAM_STATUS_PHRASES):
         return False
     log.debug("fast-path: camera status")
-    import ctypes as _ct
-    u32       = _ct.windll.user32
-    hwnd      = u32.FindWindowW(None, "G.I.L. Vision")
     streaming = bool(eng._camera_win[0] and eng._camera_win[0].is_streaming())
-    visible   = bool(hwnd and u32.IsWindowVisible(hwnd) and not u32.IsIconic(hwnd))
+    from gilplat import IS_MAC
+    if IS_MAC:
+        visible = streaming              # the Mac camera window is an app window: if it streams, it is up
+    else:
+        import ctypes as _ct
+        u32       = _ct.windll.user32
+        hwnd      = u32.FindWindowW(None, "G.I.L. Vision")
+        visible   = bool(hwnd and u32.IsWindowVisible(hwnd) and not u32.IsIconic(hwnd))
     if streaming and visible:
         speech = "Yes — the camera is open and visible on your screen."
     elif streaming:
@@ -328,11 +332,16 @@ def _camera_open(text: str, lower: str, eng) -> bool:
 
     if eng._camera_win[0]:
         try:
-            import ctypes as _ct
-            hwnd = _ct.windll.user32.FindWindowW(None, "G.I.L. Vision")
-            if hwnd:
-                _ct.windll.user32.ShowWindow(hwnd, 9)
-                _ct.windll.user32.SetForegroundWindow(hwnd)
+            from gilplat import IS_MAC
+            if IS_MAC:
+                from mac import desktop
+                desktop.focus_app("G.I.L.")
+            else:
+                import ctypes as _ct
+                hwnd = _ct.windll.user32.FindWindowW(None, "G.I.L. Vision")
+                if hwnd:
+                    _ct.windll.user32.ShowWindow(hwnd, 9)
+                    _ct.windll.user32.SetForegroundWindow(hwnd)
         except Exception:
             pass
         speech = "Camera's already up. Say 'what do you see' to analyze."
