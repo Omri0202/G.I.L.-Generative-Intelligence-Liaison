@@ -476,7 +476,7 @@ class TestReportRedaction(unittest.TestCase):
             "a bearer header": "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.signature",
             "a password": "login failed, password: hunter2hunter2",
             "a token pair": "refresh token=1//0gAbCdEfGhIjKlMnOp",
-            "an email": "Google account: dad.smith+gil@gmail.com connected",
+            "an email": "Google account: dad.smith+gil@example.com connected",
             "a long unknown token": "id " + "a1" * 25,
         }
         for what, line in secrets_in.items():
