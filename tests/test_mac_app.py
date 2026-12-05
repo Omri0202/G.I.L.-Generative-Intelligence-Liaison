@@ -908,5 +908,81 @@ class TestCli(_MacCatalog):
         fake.stop.assert_called_once()
 
 
+class TestFaceTestCommand(unittest.TestCase):
+    """`G.I.L --face-test picture.jpg`: the whole face path with a picture standing in for the camera. Here the two
+    networks are replaced by a fake that "finds" one face; on a real Mac the workflow runs it with the real ones."""
+
+    def setUp(self):
+        import numpy as np
+        import cv2
+        import face_id
+        self.np, self.face_id = np, face_id
+        self.tmp = Path(tempfile.mkdtemp())
+        self.picture = self.tmp / "p.jpg"
+        cv2.imwrite(str(self.picture), np.full((120, 160, 3), 90, np.uint8))
+        vec = np.random.RandomState(1).randn(512)
+        outer = self
+
+        class Face:
+            bbox = np.array([20.0, 20.0, 100.0, 100.0])
+            embedding = vec / np.linalg.norm(vec)
+
+        class Faces:
+            found = [Face()]
+
+            def get(self, img, max_num=0):
+                return list(Faces.found)
+        self.Faces = Faces
+        self.patches = [patch.object(face_id, "FACE_DB", self.tmp / "face_db"),
+                        patch.object(face_id, "EMBED_FILE", self.tmp / "face_embeddings.json"),
+                        patch.object(face_id, "_app", Faces()),
+                        patch("mac.faceonnx.download_models", lambda progress=None, *a, **k: (True, "The face model is ready.")),
+                        patch("mac.faceonnx.FaceAnalysis", lambda *a, **k: Faces()),
+                        patch.object(paths, "setup_environment", lambda: {})]
+        for pp in self.patches:
+            pp.start()
+
+    def tearDown(self):
+        for pp in reversed(self.patches):
+            pp.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_it(self, *extra):
+        out = StringIO()
+        with redirect_stdout(out):
+            code = cli.main(["--face-test", str(self.picture), *extra])
+        return code, out.getvalue()
+
+    def test_a_face_is_found_registered_and_recognised_again(self):
+        code, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertIn("faces found: 1", out)
+        self.assertIn("registered: True; recognised again: status=match name=Test Person", out)
+
+    def test_a_picture_without_a_face_fails_plainly(self):
+        self.Faces.found = []
+        code, out = self.run_it()
+        self.assertEqual(code, 1)
+        self.assertIn("faces found: 0", out)
+
+    def test_a_failed_download_fails_plainly(self):
+        with patch("mac.faceonnx.download_models", lambda *a, **k: (False, "no internet")):
+            code, out = self.run_it()
+        self.assertEqual(code, 1)
+        self.assertIn("FAILED - no internet", out)
+
+    def test_a_missing_picture_is_an_error_not_a_crash(self):
+        out = StringIO()
+        with redirect_stdout(out):
+            code = cli.main(["--face-test", str(self.tmp / "nope.jpg")])
+        self.assertEqual(code, 2)
+
+    def test_the_app_routes_the_flag_to_the_command(self):
+        from mac import app as mac_app
+        with patch.object(cli, "main", return_value=7) as m:
+            self.assertEqual(mac_app.main(["--face-test", "x.jpg"]), 7)
+        m.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

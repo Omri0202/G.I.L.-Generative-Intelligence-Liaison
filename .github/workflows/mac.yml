@@ -107,6 +107,17 @@ jobs:
             echo "::warning::could not download the sample photo — hand detection was not tried"
           fi
 
+      # The face path never ran on a real Mac before a person tried it. Fetch the face files, find the faces in a sample photo
+      # (the one InsightFace itself uses), register the biggest one the way the setup guide does and recognise it again.
+      - name: Face recognition, with a photo standing in for the camera
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          APP=dist-mac/GIL.app/Contents/MacOS/GIL
+          curl -fL --retry 8 --retry-all-errors --retry-delay 10 -o faces.jpg \
+            https://raw.githubusercontent.com/deepinsight/insightface/master/python-package/insightface/data/images/t1.jpg
+          GIL_DATA_DIR="$RUNNER_TEMP/gil-face" GIL_LOG_DIR="$RUNNER_TEMP/gil-face" "$APP" --face-test faces.jpg | tee face-test.txt
+          grep -q "recognised again: status=match" face-test.txt
+
       - name: Open the menu-bar app for a few seconds (best effort)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         continue-on-error: true      # a headless build machine may not give an app a menu bar; the log tells
@@ -119,7 +130,7 @@ jobs:
         if: always()
         run: |
           mkdir -p evidence
-          cp -f self-check.txt camera-*.txt smoke.txt evidence/ 2>/dev/null || true
+          cp -f self-check.txt camera-*.txt smoke.txt face-test.txt evidence/ 2>/dev/null || true
           cp -R "$HOME/Library/Logs/GIL" evidence/logs 2>/dev/null || true
           cp mac/READ-ME-FIRST.txt dist-mac/ 2>/dev/null || true
 

@@ -53,7 +53,7 @@ Three steps are needed (marked "needed"); everything else can be skipped and don
   2. About you ......... your name, and whether you speak English, Hebrew or both.
   3. Your password ..... you choose one. You will type it each time G.I.L. starts (or use your face).
   4. Your face ......... optional. The Mac camera learns your face so G.I.L. can open by looking at you.
-                          The first time, it downloads two small files (about 20 MB).
+                          The first time, it downloads the face files (about 120 MB, once).
                           The face never leaves this Mac.
   5. G.I.L.'s brain .... G.I.L. thinks using a free service called Groq. The guide opens its website:
                           sign in with Google, press the button that creates a new key, copy the key and

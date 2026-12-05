@@ -302,7 +302,7 @@ def main(argv: list[str] | None = None) -> int:
         paths.setup_environment()
         from . import camera_worker
         return camera_worker.main(argv)
-    if "--self-check" in argv or "--version" in argv:
+    if "--self-check" in argv or "--version" in argv or "--face-test" in argv:
         from . import cli
         return cli.main(argv)
     try:
