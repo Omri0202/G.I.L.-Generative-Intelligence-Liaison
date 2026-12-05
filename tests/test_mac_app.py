@@ -761,8 +761,9 @@ class TestChecks(_MacCatalog, _Tmp):
         self.assertIn("Privacy_Accessibility", s.ran("open")[0][1])
         fake = MagicMock()
         fake.start.return_value = "Gesture detection is on."
-        with patch.object(svc_mod, "get", return_value=fake):
-            self.assertEqual(checks.api_do("gestures:on")["message"], "Gesture detection is on.")
+        fake.is_on.return_value = True
+        with patch.object(svc_mod, "get", return_value=fake),                 patch.object(checks, "camera_comes_up", return_value={"ok": True, "message": "The camera is on and pictures are arriving."}):
+            self.assertIn("pictures are arriving", checks.api_do("gestures:on")["message"])
             checks.api_do("gestures:off")
         fake.start.assert_called_once()
         fake.stop.assert_called_once()
@@ -814,7 +815,7 @@ class TestChecks(_MacCatalog, _Tmp):
             self.assertIn("(no log yet)", checks.report_text())
 
     def test_the_page_calls_exist_and_the_page_file_is_there(self):
-        self.assertEqual(set(checks.api()), {"mac_state", "mac_do", "mac_mark", "mac_report"})
+        self.assertEqual(set(checks.api()), {"mac_state", "mac_do", "mac_mark", "mac_report", "mac_send_report"})
         self.assertTrue(checks.PAGE.is_file())
         html = checks.PAGE.read_text(encoding="utf-8")
         for call in checks.api():

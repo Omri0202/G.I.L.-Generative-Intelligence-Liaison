@@ -116,11 +116,8 @@ def _perm_result(kind: str, title: str, why: str, needed: bool = True) -> Result
     if state == permissions.UNKNOWN:
         return Result(kind, "Permissions", title, WARN if not needed else INFO,
                       "I couldn't read this setting here.", permissions.fix_text(kind, state),
-                      [{"id": f"settings:{kind}", "label": "Open the Settings page"}])
-    actions = []
-    if state == permissions.NOT_ASKED:
-        actions.append({"id": f"request:{kind}", "label": "Ask for access"})
-    actions.append({"id": f"settings:{kind}", "label": "Open the Settings page"})
+                      [{"id": f"{verb}:{kind}", "label": label} for verb, label in permissions.button_verbs(kind, state)])
+    actions = [{"id": f"{verb}:{kind}", "label": label} for verb, label in permissions.button_verbs(kind, state)]
     status = TODO if needed else WARN
     label = {permissions.NOT_ASKED: "Not asked yet", permissions.DENIED: "Switched off",
              permissions.RESTRICTED: "Blocked by a restriction"}.get(state, state)
@@ -290,18 +287,64 @@ def report_text(results: list[Result] | None = None, include_log: bool = True) -
 
 def _do_request(kind: str) -> dict:
     state = permissions.request(kind)
-    return {"ok": True, "state": state, "message": permissions.fix_text(kind, state) or "Allowed."}
+    return {"ok": True, "state": state, "message": permissions.after_request_text(kind, state)}
 
 
 def _do_settings(kind: str) -> dict:
     return {"ok": permissions.open_settings(kind), "message": "Opened System Settings."}
 
 
+def _do_finder(kind: str) -> dict:
+    ok = permissions.reveal_app()
+    host = permissions.host_name()
+    return {"ok": ok, "message": (f"{host} is shown in Finder. Drag it into the list in {permissions.where_in_settings(kind)} "
+                                  f"(or press the “+” under that list and choose it), then switch it on.") if ok
+            else "I couldn't open Finder. Look for GIL in your Applications folder."}
+
+
+def _do_reset(kind: str) -> dict:
+    ok, message = permissions.reset(kind)
+    return {"ok": ok, "message": message}
+
+
+def camera_comes_up(timeout: float = 25.0, files: camera_worker.Files | None = None, sleep=time.sleep, clock=time.time) -> dict:
+    """After “turn the camera on”: wait until pictures really arrive — or say why they don't. Never just “it's on”."""
+    files = files or camera_worker.Files()
+    deadline = clock() + timeout
+    last = ""
+    while True:
+        now = clock()
+        st = _read_json(files.status)
+        fresh = bool(st) and now - float(st.get("ts") or 0) < 6
+        phase = st.get("phase") if fresh else ""
+        if phase == "error":
+            return {"ok": False, "message": str(st.get("msg") or "The camera failed to start.")}
+        if phase == "permission":
+            last = str(st.get("msg") or "Waiting for permission to use the camera.")
+        elif fresh and int(st.get("frames") or 0) >= 3:
+            w, h = (st.get("size") or [0, 0])[:2]
+            more = "" if st.get("model_ready") else " The hand model is still loading (the first time it downloads 8 MB)."
+            return {"ok": True, "message": f"The camera is on and pictures are arriving ({w}×{h}).{more} Hold your open hand up to it."}
+        elif fresh:
+            last = str(st.get("msg") or "Starting the camera…")
+        if now >= deadline:
+            break
+        sleep(0.5)
+    if phase == "permission":
+        return {"ok": False, "waiting": True, "message": last + " Allow the camera for G.I.L. in the box macOS shows, then press this again."}
+    return {"ok": False, "message": ("The camera hasn't started yet. " + last).strip() +
+            " If it stays like this, press “Send a problem report”."}
+
+
 def _do_gestures(arg: str) -> dict:
     import gesture_service
     svc = gesture_service.get()
-    msg = svc.start() if arg == "on" else svc.stop()
-    return {"ok": True, "message": msg}
+    if arg != "on":
+        return {"ok": True, "message": svc.stop()}
+    message = svc.start()
+    if not svc.is_on():                                  # it could not even begin: `message` says why
+        return {"ok": False, "message": message}
+    return camera_comes_up()
 
 
 def _do_try(action_id: str) -> dict:
@@ -327,6 +370,8 @@ register("hand", "Hand detection", check_hand, 80)
 register("actions", "What the gestures do", check_actions, 90)
 register_action("request", _do_request)
 register_action("settings", _do_settings)
+register_action("finder", _do_finder)
+register_action("reset", _do_reset)
 register_action("gestures", _do_gestures)
 register_action("try", _do_try)
 
@@ -358,8 +403,15 @@ def api_report() -> dict:
     return {"report": report_text()}
 
 
+def api_send_report(note: str = "") -> dict:
+    """The one-click problem report: a file, a copy on the clipboard, Finder, and an email if there is an address."""
+    from . import report
+    return report.send(str(note or ""))
+
+
 def api() -> dict:
-    return {"mac_state": api_state, "mac_do": api_do, "mac_mark": api_mark, "mac_report": api_report}
+    return {"mac_state": api_state, "mac_do": api_do, "mac_mark": api_mark, "mac_report": api_report,
+            "mac_send_report": api_send_report}
 
 
 def pages() -> dict:

@@ -61,12 +61,58 @@ def face_test(argv: list[str]) -> int:
     return 0 if enrolled and seen.get("status") == "match" and seen.get("name") == "Test Person" else 1
 
 
+def permissions_test(argv: list[str]) -> int:
+    """`G.I.L --permissions-test` — what macOS says about each permission, and whether the system-library route works (the one
+    that makes macOS list the app when a pyobjc wrapper is missing). It asks for nothing that is not already allowed."""
+    from . import paths, permissions
+    paths.setup_environment()
+    print(f"[perm] running from: {paths.bundle_path() or 'source (no app bundle)'}")
+    for kind in ("camera", "microphone", "accessibility", "screen", "input"):
+        print(f"[perm] {kind}: {permissions.status(kind)}")
+    answers = {"screen preflight": permissions._coregraphics_says("CGPreflightScreenCaptureAccess"),
+               "input preflight": permissions._coregraphics_says("CGPreflightListenEventAccess")}
+    if permissions.accessibility_status() == permissions.GRANTED:      # (a question would show a box; it is only asked when it can't)
+        answers["accessibility question"] = permissions._ask_accessibility_with_the_system_library()
+    for name, value in answers.items():
+        print(f"[perm] system library, {name}: {value}")
+    print(f"[perm] button list for the camera: {[v for v, _ in permissions.button_verbs('camera', 'denied')]}")
+    return 0 if all(v is not None for v in answers.values()) else 1
+
+
+def make_report(argv: list[str]) -> int:
+    """`G.I.L --make-report` — the one-click problem report, made for real but not copied, shown or emailed. Prints where the file
+    is and its first lines; exit 0 when it has every part."""
+    from . import paths, report
+    paths.setup_environment()
+    out = report.send(_arg(argv, "--note", "report made by the build"), copy=lambda t: True, reveal=lambda p: True,
+                      open_link=lambda u: True)
+    print(f"[report] {out['message']}")
+    path = out.get("path")
+    if not path or not os.path.isfile(path):
+        print("[report] no file was made")
+        return 1
+    text = open(path, encoding="utf-8").read()
+    print(f"[report] file: {path} ({len(text)} characters)")
+    missing = [h for h in ("== Setup progress ==", "== The camera ==", "== Files G.I.L. has made (names only) ==",
+                           "== Anything about a crash ==", "== G.I.L.'s log", "self-check report") if h not in text]
+    print("[report] parts missing: " + (", ".join(missing) or "none"))
+    leak = [p for p in (str(paths.home()),) if len(p) > 1 and p in text]
+    print("[report] home folder shown in the file: " + ("YES" if leak else "no"))
+    if _arg(argv, "--print"):
+        print(text)
+    return 1 if missing or leak else 0
+
+
 def main(argv: list[str]) -> int:
     if "--version" in argv:
         print(f"G.I.L. for Mac {VERSION}")
         return 0
     if "--face-test" in argv:
         return face_test(argv)
+    if "--permissions-test" in argv:
+        return permissions_test(argv)
+    if "--make-report" in argv:
+        return make_report(argv)
     from . import checks, paths
     paths.setup_environment()
     seconds = float(_arg(argv, "--seconds", "0") or 0)

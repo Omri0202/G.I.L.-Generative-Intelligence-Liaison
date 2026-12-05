@@ -32,10 +32,12 @@ def _fatal(message: str) -> None:
 # ── what the menu does (no AppKit in here: tested on any computer) ─────────────
 
 class Controller:
-    def __init__(self, service, hub, opener, clipboard, report, logs_dir, quit_fn=lambda: None, session=None):
+    def __init__(self, service, hub, opener, clipboard, report, logs_dir, quit_fn=lambda: None, session=None,
+                 send_report=None, ask_note=None):
         self.svc, self.hub, self.open_page, self.clipboard = service, hub, opener, clipboard
         self.report, self.logs_dir, self._quit = report, logs_dir, quit_fn
         self.session = session
+        self._send_report, self._ask_note = send_report, ask_note
         self._busy = threading.Lock()
 
     # titles
@@ -57,6 +59,8 @@ class Controller:
             return "Gestures are on — the camera is watching for your hand"
         if phase == "error":
             return "Needs attention: " + str(snap.get("message") or "see Setup")[:80]
+        if snap.get("needs_permission"):
+            return "Needs your OK: " + str(snap.get("message") or "allow the camera")[:80]
         return str(snap.get("message") or "Starting the camera…")[:90]
 
     @staticmethod
@@ -76,10 +80,16 @@ class Controller:
 
     @staticmethod
     def menu_title(snap: dict, session=None) -> str:
-        """The menu-bar text: ◈ for G.I.L. (what it is doing), ✋ added while the hand camera is on."""
+        """The menu-bar text: ◈ for G.I.L. (what it is doing). ✋ is added only once the camera really sees pictures; while it is
+        still starting it is ✋…, and ✋! when it needs the person (an error, or the camera not allowed yet)."""
         base = session.title() if session is not None else "◈"
         if snap.get("on"):
-            base += " ✋!" if snap.get("phase") == "error" else " ✋"
+            if snap.get("phase") == "error" or snap.get("needs_permission"):
+                base += " ✋!"
+            elif snap.get("phase") == "ready":
+                base += " ✋"
+            else:
+                base += " ✋…"
         return base
 
     # things the session does (each says what happened, for the notification)
@@ -106,6 +116,15 @@ class Controller:
     def copy_report(self) -> bool:
         return self.clipboard(self.report())
 
+    def send_problem_report(self) -> str:
+        """The menu's “Send a problem report…”: ask what went wrong (optional), then make the file, copy it, show it in Finder and
+        open the email. Returns what to tell the person ('' when they pressed Cancel)."""
+        note = self._ask_note() if self._ask_note is not None else ""
+        if note is None:
+            return ""
+        if self._send_report is None:
+            return "Reports aren't available in this build."
+        return str(self._send_report(note).get("message") or "")
     def show_logs(self) -> bool:
         return self.open_page(None, folder=self.logs_dir)
 
@@ -178,6 +197,54 @@ def _copy_to_clipboard(text: str) -> bool:
     return proc.run([proc.PBCOPY], 5, input_text=text)[0] == 0
 
 
+def write_output_to_log(name: str) -> bool:
+    """The camera process has no terminal. What it prints — and what macOS, OpenCV and MediaPipe write to the error channel, and a
+    hard crash's stack — goes to a file in the log folder, so the problem report can show it. Starts afresh when it gets big."""
+    import faulthandler
+    import time as _time
+    try:
+        from . import paths
+        folder = os.environ.get("GIL_LOG_DIR") or str(paths.logs_dir())
+        os.makedirs(folder, exist_ok=True)
+        target = os.path.join(folder, name)
+        if os.path.exists(target) and os.path.getsize(target) > 400_000:
+            os.remove(target)
+        handle = open(target, "a", buffering=1, encoding="utf-8", errors="replace")
+        handle.write(f"\n--- camera process {_time.strftime('%Y-%m-%d %H:%M:%S')} (pid {os.getpid()}) ---\n")
+        os.dup2(handle.fileno(), 1)
+        os.dup2(handle.fileno(), 2)
+        sys.stdout = sys.stderr = handle
+        faulthandler.enable(handle)
+        return True
+    except Exception:
+        return False
+
+
+def install_dock_click(rumps, on_click, log) -> bool:
+    """Clicking G.I.L.'s Dock icon (or opening it again from Finder) opens the chat — otherwise a click would do nothing, since the app
+    is already running. Added to the menu-bar library's application delegate; False (and nothing changes) if that isn't possible."""
+    try:
+        import objc
+
+        def click():
+            try:
+                on_click()
+            except Exception:
+                log.warning("opening the chat from the Dock icon failed", exc_info=True)
+
+        def reopen(self, app, has_visible_windows):
+            threading.Thread(target=click, daemon=True, name="GIL-DockClick").start()
+            return True                              # handled: macOS does nothing more
+
+        handler = objc.selector(reopen, selector=b"applicationShouldHandleReopen:hasVisibleWindows:",
+                                signature=objc._C_NSBOOL + b"@:@" + objc._C_NSBOOL)
+        objc.classAddMethods(rumps.rumps.NSApp, [handler])
+        return True
+    except Exception:
+        log.debug("could not listen for clicks on the Dock icon", exc_info=True)
+        return False
+
+
 def install_error_logging(log) -> None:
     """An error nobody caught — in a background thread, or on the main one — goes to G.I.L.'s log file, so the report the person
     copies (and the log folder) shows it. Run from Finder, the app has no terminal: without this such an error vanishes."""
@@ -227,8 +294,10 @@ def run_menu_app(argv: list[str]) -> int:
     from_login = "--login" in argv                   # the Mac opened us at login: stay in the menu bar, don't pop the chat up
     sess = session_mod.Session(opener=_target_opener(open_page), notifier=desktop.notify,
                                quit_fn=lambda: rumps.quit_application(), open_chat_at_start=not from_login)
+    from . import report as report_mod
     ctl = Controller(svc, gesture_hub, open_page, _copy_to_clipboard, checks.report_text, paths.logs_dir(),
-                     quit_fn=lambda: rumps.quit_application(), session=sess)
+                     quit_fn=lambda: rumps.quit_application(), session=sess,
+                     send_report=report_mod.send, ask_note=report_mod.ask_note)
     badge = overlay.Overlay(svc)
     smoke = float(os.environ.get("GIL_SMOKE_SECONDS", "0") or 0)
     run_in_thread = lambda fn, name: (lambda _=None: threading.Thread(target=fn, daemon=True, name=name).start())
@@ -254,6 +323,9 @@ def run_menu_app(argv: list[str]) -> int:
                 rumps.MenuItem("Check for updates…", callback=lambda _: threading.Thread(
                     target=lambda: desktop.notify("G.I.L.", ctl.check_updates()), daemon=True).start()),
                 None,
+                rumps.MenuItem("Send a problem report…", callback=lambda _: threading.Thread(
+                    target=lambda: (lambda m: m and desktop.notify("G.I.L.", m))(ctl.send_problem_report()),
+                    daemon=True, name="GIL-Report").start()),
                 rumps.MenuItem("Copy report (to paste in a message)", callback=lambda _: ctl.copy_report()),
                 rumps.MenuItem("Show the log folder", callback=lambda _: ctl.show_logs()),
                 None,
@@ -283,6 +355,7 @@ def run_menu_app(argv: list[str]) -> int:
                 print("[G.I.L.] smoke ok", flush=True)         # (a pipe buffers; the app is about to quit)
                 rumps.quit_application()
 
+    install_dock_click(rumps, ctl.open_chat, log)
     app = MenuApp()
     if smoke:
         pass
@@ -300,9 +373,11 @@ def main(argv: list[str] | None = None) -> int:
     if "--camera-worker" in argv:
         from . import paths
         paths.setup_environment()
+        if paths.is_frozen():
+            write_output_to_log("camera.log")        # (no terminal here: what the camera process says would be lost)
         from . import camera_worker
         return camera_worker.main(argv)
-    if "--self-check" in argv or "--version" in argv or "--face-test" in argv:
+    if any(flag in argv for flag in ("--self-check", "--version", "--face-test", "--permissions-test", "--make-report")):
         from . import cli
         return cli.main(argv)
     try:

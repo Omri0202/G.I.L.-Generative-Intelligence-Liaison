@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import threading
 import time
@@ -326,7 +327,7 @@ def _step_face(st: dict) -> dict:
     models = _face_models()
     d_job, e_job, t_job = _job("face_download"), _job("face_enrol"), _job("face_test")
     items = [{"label": "Face recognition files", "status": DONE if models else TODO,
-              "detail": "on this Mac" if models else "not downloaded yet (about 15 MB, once)"},
+              "detail": "on this Mac" if models else "not downloaded yet (about 120 MB, once)"},
              {"label": "Your face", "status": DONE if enrolled else TODO,
               "detail": f"registered as {', '.join(enrolled)}" if enrolled else "not registered yet"}]
     acts = []
@@ -339,8 +340,8 @@ def _step_face(st: dict) -> dict:
         detail = "G.I.L. first needs its face-recognition files. Press the button; it takes a minute."
         status = TODO
     elif not enrolled:
-        detail = ("Press “Register my face”. A full-screen camera page opens. macOS (or your browser) will ask to use the "
-                  "camera — choose Allow. Look straight at the camera in good light; it takes a few seconds.")
+        detail = ("Press “Register my face”. A full-screen camera page opens and uses G.I.L.'s own camera. The first time, macOS asks "
+                  "to allow the camera for G.I.L. — press OK (or Allow). Look straight at the camera in good light; it takes a few seconds.")
         status = TODO
         acts.append(_act("face.enrol", "Register my face", True))
     else:
@@ -420,9 +421,7 @@ def permission_items() -> list[dict]:
         items.append({"kind": kind, "label": title + ("" if needed else " (optional)"),
                       "status": DONE if ok else (TODO if needed else INFO),
                       "detail": ("allowed — " if ok else label + " — ") + why,
-                      "buttons": ([] if ok else
-                                  ([{"id": f"perm.request:{kind}", "label": "Ask for access"}] if state == permissions.NOT_ASKED else [])
-                                  + [{"id": f"perm.settings:{kind}", "label": "Open the Settings page"}])})
+                      "buttons": [{"id": f"perm.{verb}:{kind}", "label": label} for verb, label in permissions.button_verbs(kind, state)]})
     return items
 
 
@@ -433,8 +432,9 @@ def _step_permissions(st: dict) -> dict:
             "detail": ("Everything G.I.L. needs is allowed." if not need else
                        "macOS keeps the keys. For each item below press “Ask for access” and then Allow in the box macOS shows. "
                        "If a box doesn't appear, press “Open the Settings page”, find “" + permissions.host_name() +
-                       "” in the list and switch it on. After switching something on, macOS may ask you to quit and reopen G.I.L. — "
-                       "do that, and this guide will still be here."),
+                       "” in the list and switch it on. Not in the list? Press “Show " + permissions.host_name() +
+                       " in Finder” and drag it into the list. Switched on but still not working? Press “Start over for this one”. "
+                       "After switching something on, macOS may ask you to quit and reopen G.I.L. — do that, and this guide will still be here."),
             "perm_items": items,
             "note": "You can change any of these later in System Settings → Privacy & Security."}
 
@@ -507,8 +507,13 @@ def _step_extras(st: dict) -> dict:
 
 def _step_finish(st: dict) -> dict:
     return {"status": DONE if st.get("complete") else TODO,
-            "detail": "", "actions": [_act("finish.complete", "Start using G.I.L.", True),
-                                      _act("finish.report", "Copy the report")]}
+            "detail": "",
+            "fields": [_field("helper_email", "Send problem reports to (optional)", "text", value=str(st.get("helper_email") or ""),
+                              hint="If something doesn't work, “Send a problem report” makes one file and opens an email to this address, "
+                                   "ready to send. Ask " + HELPER + " which address to use. You can leave this empty.",
+                              placeholder="name@example.com")],
+            "actions": [_act("finish.complete", "Start using G.I.L.", True), _act("finish.contact", "Save this address", fields=True),
+                        _act("finish.send_report", "Send a problem report"), _act("finish.report", "Copy the report")]}
 
 
 _BUILDERS = {"welcome": _step_welcome, "you": _step_you, "account": _step_account, "face": _step_face,
@@ -668,8 +673,9 @@ def _face_enrol(report):
     ok = face_login.enroll_user(who[0])
     if ok:
         return True, "Your face is registered."
-    return False, ("The camera page closed before your face was registered. Check the camera is allowed (a box from macOS or "
-                   "your browser), that nothing else is using it, that there is light on your face — then try again.")
+    return False, ("The camera page closed before your face was registered. Check that the camera is allowed for G.I.L. (the "
+                   "“Mac permissions” step shows it), that nothing else is using the camera, and that there is light on your face — "
+                   "then try again. If it keeps failing, press “Send a problem report” on the left.")
 
 
 def _a_face_enrol(p: dict) -> dict:
@@ -850,6 +856,14 @@ def _a_perm_settings(arg: str) -> dict:
     return checks.api_do(f"settings:{arg}")
 
 
+def _a_perm_finder(arg: str) -> dict:
+    return checks.api_do(f"finder:{arg}")
+
+
+def _a_perm_reset(arg: str) -> dict:
+    return checks.api_do(f"reset:{arg}")
+
+
 def _a_gestures_save(p: dict) -> dict:
     try:
         import gesture_catalog
@@ -997,6 +1011,26 @@ def _a_finish_report(p: dict) -> dict:
     return _res(True, "Copied.", report=checks.report_text())
 
 
+def saved_value(key: str):
+    """Something the person typed in the setup (such as the address problem reports go to), or None."""
+    return _load().get(key)
+
+
+def _a_finish_contact(p: dict) -> dict:
+    address = str(p.get("helper_email") or "").strip()
+    if address and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", address):
+        return _res(False, "That doesn't look like an email address (it should look like name@example.com).")
+    _update(helper_email=address)
+    return _res(True, "Saved. “Send a problem report” will now open an email to " + address + "." if address else
+                "Saved. Problem reports won't open an email; you will paste them into a message yourself.")
+
+
+def _a_finish_send_report(p: dict) -> dict:
+    from . import report
+    res = report.send(str(p.get("note") or ""))
+    return _res(res["ok"], res["message"])
+
+
 _ACTIONS = {
     "welcome.start": _a_welcome_start, "you.save": _a_you_save, "account.create": _a_account_create,
     "account.test": _a_account_test, "account.change": _a_account_change, "account.reset": _a_account_reset, "face.download": _a_face_download, "face.enrol": _a_face_enrol,
@@ -1008,9 +1042,11 @@ _ACTIONS = {
     "google.import_file": _a_google_import_file, "google.import_text": _a_google_import_text,
     "google.gmail": _a_google("gmail"), "google.calendar": _a_google("calendar"),
     "extras.save": _a_extras_save, "extras.remove": _a_extras_remove,
-    "finish.complete": _a_finish_complete, "finish.report": _a_finish_report,
+    "finish.complete": _a_finish_complete, "finish.report": _a_finish_report, "finish.contact": _a_finish_contact,
+    "finish.send_report": _a_finish_send_report,
 }
-_ARG_ACTIONS = {"perm.request": _a_perm_request, "perm.settings": _a_perm_settings, "gestures": _a_gestures}
+_ARG_ACTIONS = {"perm.request": _a_perm_request, "perm.settings": _a_perm_settings, "perm.finder": _a_perm_finder,
+                "perm.reset": _a_perm_reset, "gestures": _a_gestures}
 
 
 def do(action_id: str, payload: dict | None = None) -> dict:
@@ -1067,7 +1103,8 @@ def register_checks() -> None:
 
 
 def api() -> dict:
-    return {"setup_state": state, "setup_do": do, "setup_goto": goto, "setup_skip": skip}
+    return {"setup_state": state, "setup_do": do, "setup_goto": goto, "setup_skip": skip,
+            "mac_send_report": checks.api_send_report}
 
 
 def pages() -> dict:

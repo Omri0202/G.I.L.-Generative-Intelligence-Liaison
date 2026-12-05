@@ -293,6 +293,12 @@ class GestureService:
             pass
         plat = gesture_platform.backend()
         if plat is not None:                         # a Mac: the app starts itself again as the camera process
+            prepare = getattr(plat, "before_launch", None)
+            if prepare is not None:
+                try:
+                    prepare()                        # (the camera question is asked from here, not from the helper)
+                except Exception:
+                    log.warning("preparing the camera failed", exc_info=True)
             cmd, cwd = plat.viewer_command(os.getpid()), plat.viewer_cwd()
         else:
             cmd, cwd = [_find_python(), str(VIEWER), "--headless", "--parent", str(os.getpid())], str(ROOT)
@@ -404,6 +410,8 @@ class GestureService:
             phase, message = "ready", "Gestures on"
         else:
             phase, message = "starting", status.get("msg") or "Starting the camera…"
+        # a Mac's camera process says so when it is waiting for the person to answer macOS's camera question
+        asking = bool(self._on and status.get("phase") == "permission" and time.time() - float(status.get("ts") or 0) < 6.0)
         gid = w.get("gesture")
         tid = w.get("target")                       # what's being scanned — a gesture that acts, or a two-hand one
         names = {g["id"]: g["name"] for g in gesture_catalog.GESTURES}
@@ -413,7 +421,7 @@ class GestureService:
         last = dict(w.get("last") or {"gesture": None, "text": "", "ts": 0.0})
         last["name"] = names.get(last.get("gesture"), "")
         return {
-            "on": self._on, "phase": phase, "message": message,
+            "on": self._on, "phase": phase, "message": message, "needs_permission": asking,
             "hand": bool(w.get("hand")), "gesture": gid,
             "gesture_name": names.get(gid, ""),
             "target": tid, "target_name": names.get(tid, ""),

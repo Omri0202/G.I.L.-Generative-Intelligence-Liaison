@@ -69,12 +69,16 @@ textarea { width:100%; height:230px; background:var(--input); color:var(--dim); 
   <div id="list"></div>
 
   <div id="report">
-    <h2>Send a report</h2>
-    <p class="lead" style="margin:0">If something doesn't work, press the button and paste the result into a message to Omri.</p>
+    <h2>Something not working?</h2>
+    <p class="lead" style="margin:0">Press the big button. G.I.L. makes one file with everything needed to find the problem, copies it, and shows it to you,
+      ready to send to whoever gave you G.I.L.</p>
+    <textarea id="note" spellcheck="true" placeholder="What went wrong? (you can leave this empty)" style="height:70px;color:var(--txt);font:14px/1.4 system-ui,sans-serif"></textarea>
     <div class="row" style="margin-top:12px">
-      <button class="btn big" id="copy">Copy report</button>
+      <button class="btn big" id="send">Send a problem report</button>
+      <button class="btn ghost big" id="copy">Just copy the report</button>
       <button class="btn ghost big" id="next">Next: choose what each gesture does →</button>
     </div>
+    <p class="reply" id="sent"></p>
     <textarea id="text" readonly spellcheck="false"></textarea>
     <p class="note">The report has your Mac model, macOS version, what is switched on or off, and the last lines of the log. It has no passwords or personal files.</p>
   </div>
@@ -165,6 +169,13 @@ $("#copy").addEventListener("click", async () => {
   const text = (r && r.report) || $("#text").value;
   try { await navigator.clipboard.writeText(text); toast("Copied — now paste it into a message"); }
   catch (e) { $("#text").select(); document.execCommand("copy"); toast("Copied — now paste it into a message"); }
+});
+$("#send").addEventListener("click", async () => {
+  const b = $("#send"); b.disabled = true; $("#sent").textContent = "Making the report…";
+  const r = await rpc("mac_send_report", $("#note").value);
+  b.disabled = false;
+  $("#sent").textContent = r ? r.message : "G.I.L. didn't answer. Is it still running? Look for ◈ in the menu bar.";
+  if (r && r.ok) toast("Report ready");
 });
 $("#next").addEventListener("click", () => { location.href = "/?setup=1"; });
 refresh(true);

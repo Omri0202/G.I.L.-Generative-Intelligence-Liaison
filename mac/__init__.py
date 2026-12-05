@@ -8,4 +8,4 @@ when a function that needs them runs. That is what lets the whole package be tes
 Windows PC with the system calls faked.
 """
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"

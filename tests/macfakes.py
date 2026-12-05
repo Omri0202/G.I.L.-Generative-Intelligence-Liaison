@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from unittest.mock import patch
 
-from mac import native, proc
+from mac import native, permissions, proc
 
 
 class FakeQuartz:
@@ -152,9 +152,15 @@ class FakeAppServices:
 class Sys:
     """with Sys(quartz=FakeQuartz(), av=FakeAV(), run={"osascript": (0, "out", "")}) as s: …"""
 
-    def __init__(self, quartz=None, appkit=None, av=None, appsvc=None, rumps=None, foundation=None, run=None):
+    def __init__(self, quartz=None, appkit=None, av=None, appsvc=None, rumps=None, foundation=None, run=None,
+                 cg=None, ax_prompt=None):
         self.mods = {"Quartz": quartz, "AppKit": appkit, "AVFoundation": av, "ApplicationServices": appsvc,
                      "rumps": rumps, "Foundation": foundation}
+        # The system library behind the pyobjc wrappers (reached with ctypes when a wrapper is missing). Faked too, so a test
+        # never gets the answer of the real Mac it happens to run on: `cg` maps a CoreGraphics function name to True/False
+        # (a name that is absent = this Mac has no such function); `ax_prompt` is what the Accessibility question answers.
+        self.cg = cg or {}
+        self.ax_prompt = ax_prompt
         self.script = run or {}
         self.calls = []
         self.spawned = []
@@ -175,7 +181,10 @@ class Sys:
         native.reset()
         for k, v in self.mods.items():
             native.override(k, v)
-        self._p = [patch.object(proc, "run", self._run), patch.object(proc, "spawn", self._spawn)]
+        self._p = [patch.object(proc, "run", self._run), patch.object(proc, "spawn", self._spawn),
+                   patch.object(permissions, "ASK_WAIT", 0.0),                       # (never wait for a person in a test)
+                   patch.object(permissions, "_coregraphics_says", lambda name: self.cg.get(name)),
+                   patch.object(permissions, "_ask_accessibility_with_the_system_library", lambda: self.ax_prompt)]
         for p in self._p:
             p.start()
         return self

@@ -630,7 +630,7 @@ class TestMenuApp(_TempPrefs):
             "Starting…", "Open the chat", "Wake G.I.L.  (Ctrl+Shift+G)", "Silence G.I.L.'s voice", "Sign in…",
             "Gestures are off", "Turn gestures on", "Choose what each gesture does…",
             "Setup guide…", "Setup & self-check…", "Check for updates…",
-            "Copy report (to paste in a message)", "Show the log folder", "Quit G.I.L."])
+            "Send a problem report…", "Copy report (to paste in a message)", "Show the log folder", "Quit G.I.L."])
         self.assertEqual(app.title, "◈ …")
         self.assertIsNone(app.quit_button)                                # we have our own Quit, which shuts the camera first
 
@@ -668,6 +668,10 @@ class TestMenuApp(_TempPrefs):
         self.assertEqual(self.sys.ran("open")[-1][1], str(self.tmp))
         item["Copy report (to paste in a message)"].callback(None)
         self.assertTrue(self.sys.ran("pbcopy"))
+        before = len(self.sys.ran("pbcopy"))
+        item["Send a problem report…"].callback(None)                    # asks what went wrong, makes the file, copies it, shows it
+        self.assertTrue(wait_for(lambda: len(self.sys.ran("pbcopy")) > before))
+        self.assertTrue(wait_for(lambda: any(c[1:2] == ["-R"] for c in self.sys.ran("open"))))
         item["Sign in…"].callback(None)
         self.assertTrue(wait_for(lambda: self.session_starts))
         item["Quit G.I.L."].callback(None)

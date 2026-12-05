@@ -20,6 +20,7 @@ from __future__ import annotations
 import ctypes
 import threading
 import time
+from pathlib import Path
 
 from . import native, paths, proc, sysinfo
 
@@ -38,6 +39,16 @@ _PANES = {
 }
 _TITLES = {"camera": "Camera", "microphone": "Microphone", "accessibility": "Accessibility",
            "screen": "Screen Recording", "input": "Input Monitoring", "automation": "Automation"}
+
+#: the app's identity in macOS's privacy database (the same text as in gil-app.spec) and each kind's name for `tccutil`
+BUNDLE_ID = "com.omri.gil"
+_TCC_SERVICES = {"camera": "Camera", "microphone": "Microphone", "accessibility": "Accessibility",
+                 "screen": "ScreenCapture", "input": "ListenEvent", "automation": "AppleEvents"}
+
+_LIBS = "/System/Library/Frameworks/{0}.framework/{0}"
+
+#: how long the “Ask for access” button waits for the person to answer the camera / microphone box before it answers
+ASK_WAIT = 8.0
 
 
 def host_name() -> str:
@@ -99,25 +110,37 @@ def accessibility_status() -> str:
         return UNKNOWN
 
 
-def screen_recording_status() -> str:
-    q = native.get("Quartz")
-    if q is None or not hasattr(q, "CGPreflightScreenCaptureAccess"):
-        return UNKNOWN                         # before macOS 10.15 nothing needs asking
+def _coregraphics_says(name: str):
+    """True/False from one of CoreGraphics' yes/no functions (CGPreflightScreenCaptureAccess …), straight from the system
+    library — so it works even if pyobjc's Quartz wrapper is missing that function. None = this Mac doesn't have it."""
     try:
-        return GRANTED if q.CGPreflightScreenCaptureAccess() else DENIED
+        fn = getattr(ctypes.cdll.LoadLibrary(_LIBS.format("CoreGraphics")), name)
+        fn.restype, fn.argtypes = ctypes.c_bool, []
+        return bool(fn())
+    except (OSError, AttributeError):
+        return None
+
+
+def _cg(function: str):
+    """Quartz's answer from `function` (a name like CGPreflightScreenCaptureAccess), or the system library's, or None."""
+    q = native.get("Quartz")
+    try:
+        if q is not None and hasattr(q, function):
+            return bool(getattr(q, function)())
     except Exception:
-        return UNKNOWN
+        pass
+    return _coregraphics_says(function)
+
+
+def screen_recording_status() -> str:
+    answer = _cg("CGPreflightScreenCaptureAccess")
+    return UNKNOWN if answer is None else (GRANTED if answer else DENIED)      # before macOS 10.15 nothing needs asking
 
 
 def input_monitoring_status() -> str:
     """GRANTED when this app may hear the keyboard shortcuts (Ctrl+Shift+G …) while another app is in front."""
-    q = native.get("Quartz")
-    if q is None or not hasattr(q, "CGPreflightListenEventAccess"):
-        return UNKNOWN
-    try:
-        return GRANTED if q.CGPreflightListenEventAccess() else DENIED
-    except Exception:
-        return UNKNOWN
+    answer = _cg("CGPreflightListenEventAccess")
+    return UNKNOWN if answer is None else (GRANTED if answer else DENIED)
 
 
 #: the answer the last time the person pressed "Ask for access" — asking is the only way to find out, so it is remembered
@@ -175,8 +198,37 @@ def _request_av(media: str, wait: float) -> str:
     return _av_status(media)
 
 
+def _ask_accessibility_with_the_system_library() -> str | None:
+    """AXIsProcessTrustedWithOptions({prompt: yes}) through ctypes: pyobjc's ApplicationServices wrapper is not part of the app,
+    and without this call macOS never LISTS the app under Accessibility (the person is left to find it with “+”)."""
+    lib = _ax_lib()
+    try:
+        if lib is None:
+            return None
+        cf = ctypes.cdll.LoadLibrary(_LIBS.format("CoreFoundation"))
+        prompt_key = ctypes.c_void_p.in_dll(lib, "kAXTrustedCheckOptionPrompt")
+        yes = ctypes.c_void_p.in_dll(cf, "kCFBooleanTrue")
+        keys, values = (ctypes.c_void_p * 1)(prompt_key.value), (ctypes.c_void_p * 1)(yes.value)
+        cf.CFDictionaryCreate.restype = ctypes.c_void_p
+        cf.CFDictionaryCreate.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_void_p),
+                                          ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p]
+        options = cf.CFDictionaryCreate(None, keys, values, 1,
+                                        ctypes.addressof(ctypes.c_void_p.in_dll(cf, "kCFTypeDictionaryKeyCallBacks")),
+                                        ctypes.addressof(ctypes.c_void_p.in_dll(cf, "kCFTypeDictionaryValueCallBacks")))
+        lib.AXIsProcessTrustedWithOptions.restype = ctypes.c_bool
+        lib.AXIsProcessTrustedWithOptions.argtypes = [ctypes.c_void_p]
+        trusted = lib.AXIsProcessTrustedWithOptions(options)
+        cf.CFRelease.argtypes = [ctypes.c_void_p]
+        cf.CFRelease(options)
+        return GRANTED if trusted else DENIED
+    except (OSError, AttributeError, ValueError):
+        return None
+
+
 def request_accessibility() -> str:
     """Show macOS's 'G.I.L. would like to control this computer' box (it has an 'Open System Settings' button)."""
+    if accessibility_status() == GRANTED:
+        return GRANTED
     appsvc = native.get("ApplicationServices")
     found = native.get("Foundation")
     try:
@@ -185,34 +237,51 @@ def request_accessibility() -> str:
             return GRANTED if appsvc.AXIsProcessTrustedWithOptions(opts) else DENIED
     except Exception:
         pass
+    asked = _ask_accessibility_with_the_system_library()
+    if asked is not None:
+        return asked
     open_settings("accessibility")
     return accessibility_status()
 
 
+def _ask_coregraphics(function: str, status, kind: str) -> str:
+    """CGRequestScreenCaptureAccess / CGRequestListenEventAccess: they make macOS list the app and show its box."""
+    if status() == GRANTED:
+        return GRANTED
+    answer = _cg(function)
+    if answer is None:                                  # this Mac has no such question: send the person to the page instead
+        open_settings(kind)
+        return status()
+    return GRANTED if answer else DENIED
+
+
 def request_screen_recording() -> str:
-    q = native.get("Quartz")
-    try:
-        if q is not None and hasattr(q, "CGRequestScreenCaptureAccess"):
-            return GRANTED if q.CGRequestScreenCaptureAccess() else DENIED
-    except Exception:
-        pass
-    open_settings("screen")
-    return screen_recording_status()
+    return _ask_coregraphics("CGRequestScreenCaptureAccess", screen_recording_status, "screen")
 
 
 def request_input_monitoring() -> str:
-    q = native.get("Quartz")
-    try:
-        if q is not None and hasattr(q, "CGRequestListenEventAccess"):
-            return GRANTED if q.CGRequestListenEventAccess() else DENIED
-    except Exception:
-        pass
-    open_settings("input")
-    return input_monitoring_status()
+    return _ask_coregraphics("CGRequestListenEventAccess", input_monitoring_status, "input")
+
+
+def button_verbs(kind: str, state: str) -> list[tuple[str, str]]:
+    """(what, label) for the buttons under one permission, in the order to try them. The pages add their own prefix to `what`
+    (request, settings, finder, reset)."""
+    if state == GRANTED:
+        return []
+    out = []
+    if state == NOT_ASKED or (state in (DENIED, UNKNOWN) and kind in ("accessibility", "screen", "input")):
+        out.append(("request", "Ask for access"))
+    out.append(("settings", "Open the Settings page"))
+    if paths.bundle_path() is not None:                 # (run from source, the app listed is Terminal: nothing of ours to show)
+        if kind != "automation":                        # (Automation lists itself when the app asks)
+            out.append(("finder", f"Show {host_name()} in Finder"))
+        if state in (DENIED, UNKNOWN):
+            out.append(("reset", "Start over for this one"))
+    return out
 
 
 def request(kind: str) -> str:
-    return {"camera": request_camera, "microphone": request_microphone,
+    return {"camera": lambda: request_camera(ASK_WAIT), "microphone": lambda: request_microphone(ASK_WAIT),
             "accessibility": request_accessibility, "screen": request_screen_recording,
             "input": request_input_monitoring, "automation": automation_status}.get(
         kind, lambda: UNKNOWN)()
@@ -225,6 +294,38 @@ def open_settings(kind: str) -> bool:
         return False
     rc, _, _ = proc.run([proc.OPEN, f"x-apple.systempreferences:com.apple.preference.security?{pane}"], 8)
     return rc == 0
+
+
+def reveal_app() -> bool:
+    """Show the app in Finder, selected: the thing to drag into a Privacy list that doesn't show it (or to pick after “+”)."""
+    bundle = paths.bundle_path() or Path("/Applications/GIL.app")
+    rc, _, _ = proc.run([proc.OPEN, "-R", str(bundle)], 8)
+    return rc == 0
+
+
+def reset(kind: str) -> tuple[bool, str]:
+    """Make macOS forget what it knows about this app for one kind of permission, so it asks afresh (the box comes back and the
+    app is listed again). The cure when a switch is ON in Settings but the app still can't use it — which happens after an update."""
+    service = _TCC_SERVICES.get(kind)
+    if not service or paths.bundle_path() is None:
+        return False, "That only works for the installed G.I.L. app."
+    rc, _, err = proc.run(["/usr/bin/tccutil", "reset", service, BUNDLE_ID], 10)
+    if rc != 0:
+        return False, "macOS wouldn't reset it" + (f" ({err.strip()[:80]})." if err.strip() else ".")
+    return True, f"Started over for {_TITLES.get(kind, kind)}. Press “Ask for access” again."
+
+
+def after_request_text(kind: str, state: str) -> str:
+    """What to tell the person right after “Ask for access”: the box is on screen now, so say so (not “press Ask for access”)."""
+    host = host_name()
+    if state == GRANTED:
+        return "Allowed."
+    if state == NOT_ASKED:
+        return "macOS is asking now — press OK (or Allow) in the box. If you don't see it, look behind your other windows."
+    if state in (DENIED, UNKNOWN) and kind in ("accessibility", "screen", "input"):
+        return (f"A box from macOS should be on screen now. Press “Open System Settings” in it and switch “{host}” ON. "
+                f"If no box appeared, the “Show {host} in Finder” button below helps: drag it into the list in {where_in_settings(kind)}.")
+    return fix_text(kind, state)
 
 
 # ── telling the user what to do ───────────────────────────────────────────────
@@ -257,6 +358,8 @@ def fix_text(kind: str, state: str, version: str | None = None) -> str:
         if kind == "accessibility":
             extra = " If it's already in the list, switch it off and on again."
         return (f"Open {where}, find “{host}” in the list and switch it ON. "
-                f"If {host} isn't in the list, press the “+” button, choose it, and switch it on.{extra} "
+                f"If {host} isn't in the list: press “Show {host} in Finder”, then drag it into the list "
+                f"(or press the “+” button under the list, choose {host} in Applications, and switch it on).{extra} "
+                f"If it IS in the list and ON but still doesn't work, press “Start over for this one”, then “Ask for access”. "
                 f"Then come back and press Check again.")
     return f"I couldn't tell. Open {where} and make sure “{host}” is switched ON."

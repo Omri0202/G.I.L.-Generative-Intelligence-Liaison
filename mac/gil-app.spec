@@ -124,7 +124,7 @@ app = BUNDLE(
         "CFBundleShortVersionString": VERSION,
         "CFBundleVersion": VERSION,
         "LSMinimumSystemVersion": "11.0",
-        "LSUIElement": True,                     # a menu-bar app: no Dock icon, no app menu
+        "LSUIElement": False,                    # a Dock icon as well as the ◈: people look for an app in the Dock (clicking it opens the chat)
         "NSHighResolutionCapable": True,
         # the questions macOS asks the user; each must explain itself in plain words
         "NSCameraUsageDescription": "G.I.L. uses the camera to see your hand, so your gestures can control the Mac. "

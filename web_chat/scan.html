@@ -23,9 +23,10 @@ html,body{height:100%;overflow:hidden;background:var(--deep);color:var(--cyan);
 #stage{position:fixed;inset:0;display:grid;place-items:center;}
 
 /* ── the camera, treated as a surveillance feed ── */
-#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+#cam,#appcam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
   transform:scaleX(-1);              /* mirror: people expect a mirror */
   filter:contrast(1.12) saturate(.72) brightness(.82);}
+#appcam{display:none;}              /* the picture from G.I.L.'s own camera (a Mac), when the app holds the camera */
 #fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
 
 /* atmosphere: vignette + scanline texture + a slow drifting grid */
@@ -141,6 +142,7 @@ body.confirmed #skip{opacity:0;pointer-events:none;transition:opacity .4s;}
 
 <div id="stage">
   <video id="cam" autoplay muted playsinline></video>
+  <img id="appcam" alt="">
   <canvas id="fx"></canvas>
 
   <div class="gridbg"></div>
@@ -383,7 +385,51 @@ function setBars(v) {
 }
 
 /* ═══ camera ═══ */
+/* On a Mac the app itself holds the camera permission (the same one the hand gestures use), so the picture comes from the app:
+   the page asks for /frame.jpg, which is the newest picture its camera process saved. If the app has no picture within a
+   few seconds, the page falls back to asking the browser for the camera, as it always did. */
+const SOURCE = new URLSearchParams(location.search).get("source") || "browser";
+const appcam = $("appcam");
+let usingApp = false;
+
+function nextAppFrame() {
+  if (!usingApp) return;
+  appcam.onload = () => setTimeout(nextAppFrame, 150);
+  appcam.onerror = () => setTimeout(nextAppFrame, 400);
+  appcam.src = "/frame.jpg?t=" + Date.now();
+}
+
+async function startAppCamera() {
+  let deadline = Date.now() + 14000;
+  const hardStop = Date.now() + 180000;
+  while (Date.now() < deadline) {
+    try {                                         // is the app waiting for the person to answer macOS's camera box? then wait too
+      const st = await (await fetch("/camera.json?t=" + Date.now())).json();
+      if (st.phase === "error") return false;
+      if (st.phase === "permission" && Date.now() < hardStop) {
+        deadline = Date.now() + 14000;
+        setStatus("Waiting for permission", "press OK in the box macOS is showing");
+      }
+    } catch (e) {}
+    const got = await new Promise(done => {
+      appcam.onload = () => done(true);
+      appcam.onerror = () => done(false);
+      appcam.src = "/frame.jpg?t=" + Date.now();
+    });
+    if (got && appcam.naturalWidth) {
+      usingApp = true;
+      appcam.style.display = "block";
+      cam.style.display = "none";
+      nextAppFrame();
+      return true;
+    }
+    await new Promise(r => setTimeout(r, 400));
+  }
+  return false;
+}
+
 async function startCamera() {
+  if (SOURCE === "app" && await startAppCamera()) return true;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
@@ -407,12 +453,13 @@ const grab = document.createElement("canvas");
 const gctx = grab.getContext("2d");
 
 function frameToBase64() {
-  const vw = cam.videoWidth, vh = cam.videoHeight;
+  const src = usingApp ? appcam : cam;
+  const vw = usingApp ? appcam.naturalWidth : cam.videoWidth, vh = usingApp ? appcam.naturalHeight : cam.videoHeight;
   if (!vw || !vh) return null;
   const scale = Math.min(1, 640 / vw);           // keep the upload small
   grab.width = Math.round(vw * scale);
   grab.height = Math.round(vh * scale);
-  gctx.drawImage(cam, 0, 0, grab.width, grab.height);
+  gctx.drawImage(src, 0, 0, grab.width, grab.height);
   return { data: grab.toDataURL("image/jpeg", 0.72), w: grab.width, h: grab.height };
 }
 
@@ -517,6 +564,7 @@ function closeScanner() {
 }
 
 function stopCamera() {
+  usingApp = false;
   try {
     const s = cam.srcObject;
     if (s) s.getTracks().forEach(t => t.stop());

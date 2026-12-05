@@ -34,7 +34,7 @@ class TestSpec(unittest.TestCase):
         self.assertIn("never saved or sent", self.spec)               # the promise the camera question makes
 
     def test_it_is_a_menu_bar_app_for_macos_11_and_up(self):
-        self.assertRegex(self.spec, r'"LSUIElement":\s*True')
+        self.assertRegex(self.spec, r'"LSUIElement":\s*False')
         self.assertIn('"LSMinimumSystemVersion": "11.0"', self.spec)
         self.assertEqual(paths.APP_NAME, "GIL")
         self.assertIn('name="GIL.app"', self.spec)
@@ -190,9 +190,18 @@ class TestReadmeForTheUser(unittest.TestCase):
 
     def test_the_menu_items_it_names_are_the_real_ones(self):
         app = read("mac/app.py")
-        for item in ("Turn gestures on", "Setup & self-check", "Choose what each gesture does", "Copy report", "Quit G.I.L."):
+        for item in ("Turn gestures on", "Setup & self-check", "Choose what each gesture does", "Copy report", "Quit G.I.L.",
+                     "Send a problem report"):
             self.assertIn(item, app, item)
             self.assertIn(item.lower().replace(" &", " &"), self.low, item)
+
+    def test_it_explains_the_problem_report_and_the_permission_helpers_by_the_names_on_the_buttons(self):
+        for needle in ("send a problem report", "command + v", "show gil in finder", "start over for this one",
+                       "not in the list", "a finder window"):
+            self.assertIn(needle, self.low, needle)
+        from mac import permissions, report
+        self.assertEqual(f"Show {permissions.host_name()} in Finder", "Show GIL in Finder") if permissions.host_name() == "GIL" else None
+        self.assertEqual(report.SUBJECT, "G.I.L. problem report")
 
     def test_it_has_no_jargon_a_person_would_stumble_on(self):
         text = self.low.replace("gil-mac-arm64.zip", "").replace("gil-mac-x86_64.zip", "")      # (the two file names to match)
@@ -235,7 +244,8 @@ class TestForAnyoneToUse(unittest.TestCase):
     """The app is for anyone: it asks each person their name, and it never names the person who built it."""
 
     def texts(self):
-        files = sorted((ROOT / "mac").glob("*.py")) + [ROOT / "mac" / "READ-ME-FIRST.txt", ROOT / "web_chat" / "mac_setup.html"]
+        files = sorted((ROOT / "mac").glob("*.py")) + [ROOT / "mac" / "READ-ME-FIRST.txt", ROOT / "web_chat" / "mac_setup.html",
+                                                        ROOT / "web_chat" / "mac_check.html"]
         return [(f.name, f.read_text(encoding="utf-8-sig")) for f in files]
 
     def test_no_message_names_a_particular_person(self):

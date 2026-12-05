@@ -40,7 +40,8 @@ time. This is normal. It only happens once.
          xattr -dr com.apple.quarantine /Applications/GIL.app
 
 When it opens you see a small  ◈  at the top of the screen, in the menu bar (near the clock).
-There is no icon in the Dock — that is normal. The ◈ is G.I.L. Its menu is where everything is.
+G.I.L. also has an icon in the Dock: click it to open the chat. The ◈ is G.I.L. too. Its menu is where
+everything is.
 
 
 3. The setup guide (about 15 minutes, once)
@@ -61,7 +62,11 @@ Three steps are needed (marked "needed"); everything else can be skipped and don
   6. Voice ............. the guide speaks to you ("Did you hear it?"), then listens ("Say something").
   7. Mac permissions ... the Mac keeps its own list of what each app may do. For each item, press
                           "Ask for access" and then "Allow" in the box the Mac shows. If no box appears,
-                          press "Open the Settings page", find "GIL" in the list and switch it on:
+                          press "Open the Settings page", find "GIL" in the list and switch it on.
+                          If GIL is NOT in the list: press "Show GIL in Finder", then drag GIL into the
+                          list (or press the "+" under the list and choose GIL in Applications).
+                          If it is in the list and switched on but still doesn't work: press
+                          "Start over for this one", then "Ask for access" again.
                             Camera ......... so G.I.L. can see your face and your hand
                             Microphone ..... so G.I.L. can hear you
                             Accessibility .. so G.I.L. can move the pointer and press the music keys
@@ -142,18 +147,31 @@ Click ◈ > "Setup & self-check…". It lists everything G.I.L. needs, with a ti
 and says exactly what to press:
 
   • Camera, Accessibility, Screen recording — press "Ask for access", or "Open the Settings page".
-  • "Start the camera test" — hold your hand up; the page ticks when it sees it.
-  • "Copy report" — a text you can paste in a message.
+    (Not in the list? "Show GIL in Finder". Stuck? "Start over for this one".)
+  • "Start the camera test" — hold your hand up; the page ticks when it sees it. The page only says the
+    camera is on once pictures really arrive; until then it says what it is waiting for.
+  • "Send a problem report" — see 7.
 
 
 7. If something doesn't work
 ----------------------------
-Click ◈ > "Copy report (to paste in a message)", then paste it into a message to whoever gave you G.I.L.
-The report says which Mac you have, what is switched on and what failed — no passwords, keys or
-personal files. ("Show the log folder" shows the same details in more detail.)
+Click ◈ > "Send a problem report…". (The setup guide and the self-check page have the same button.)
+You may type a few words about what went wrong, or leave it empty. G.I.L. then:
+  • makes ONE file with everything needed to find the problem, and shows it in a Finder window;
+  • copies the same text, so you can paste it (Command + V) into any message;
+  • if you were given an email address for reports (the last step of the setup guide has a box for it),
+    opens a ready-written email to it. You only press Command + V and then Send.
+Send the file, or the pasted text, to whoever gave you G.I.L. (WhatsApp, email, anything).
+The report says which Mac you have, what is switched on, what failed, and what G.I.L. wrote down just
+before — no passwords, keys, email addresses or personal files. Your user name is hidden too.
+("Copy report (to paste in a message)" in the menu copies a shorter version. "Show the log folder"
+shows the raw files.)
 
 Common things:
   • "The camera isn't working"  — close FaceTime, Zoom, Photo Booth or anything else using the camera.
+    If the sign next to ◈ stays "✋…" or shows "✋!", the Mac is waiting for you to allow the camera:
+    click ◈ and read the line under "Gestures": it says what to press.
+    If it keeps happening, use "Send a problem report…".
   • Nothing happens when I hold a gesture — check that Camera and Accessibility are switched on
     (the self-check page shows ticks), and that your hand is lit from the front.
   • G.I.L. says it cannot think — the Groq key is missing or wrong: ◈ > "Setup guide…" > "G.I.L.'s brain".

@@ -457,7 +457,10 @@ def main(argv: list[str]) -> int:
         boot.status("error", "The camera tools didn't load: " + str(exc)[:120])
         return 1
 
+    if not source:
+        print(f"[G.I.L. CAMERA] started (pid {os.getpid()}); camera permission: {perm.camera_status()}", flush=True)
     if not source and not wait_for_camera_permission(perm, boot.status, files, parent_pid):
+        print(f"[G.I.L. CAMERA] the camera was not allowed (permission now: {perm.camera_status()}) — giving up", flush=True)
         return 1
 
     if source:
@@ -472,6 +475,7 @@ def main(argv: list[str]) -> int:
             boot.status("error", msg)
             print("[G.I.L. CAMERA] " + msg)
             return 1
+    print(f"[G.I.L. CAMERA] camera #{idx} is delivering pictures", flush=True)
     if hasattr(cap, "set"):
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, DISPLAY_W)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, DISPLAY_H)

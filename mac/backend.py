@@ -71,6 +71,14 @@ class MacBackend:
             return [sys.executable] + tail
         return [sys.executable, "-m", "mac"] + tail
 
+    def before_launch(self) -> None:
+        """Run inside the app itself just before the camera process starts. macOS shows its camera question for the app that asks
+        from a proper window-owning process — the helper camera process has no window and no run loop, so its own question can fail
+        to appear (or to list the app in Settings). Asked here, the helper finds the answer waiting."""
+        from . import permissions
+        if permissions.camera_status() == permissions.NOT_ASKED:
+            permissions.request_camera()
+
     def viewer_cwd(self) -> str | None:
         return None if getattr(sys, "frozen", False) else str(paths.resources_dir())
 

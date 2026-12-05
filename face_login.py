@@ -127,6 +127,14 @@ def _run_scanner(mode: str = "identify", enroll_name: str = "",
             route = self.path.split("?", 1)[0]
             if route in ("/", "/scan", "/scan.html"):
                 self._send(200, "text/html; charset=utf-8", html.encode("utf-8"))
+            elif route == "/camera.json":
+                self._send(200, "application/json", json.dumps(_app_camera_state()).encode("utf-8"))
+            elif route == "/frame.jpg":
+                picture = _app_camera_picture()
+                if picture:
+                    self._send(200, "image/jpeg", picture)
+                else:
+                    self._send(404, "text/plain", b"no picture yet")
             else:
                 self._send(404, "text/plain", b"no")
 
@@ -194,7 +202,10 @@ def _run_scanner(mode: str = "identify", enroll_name: str = "",
     # Tell the page which job it is doing. Enrolment and login look identical
     # otherwise, and an enrolment window offering "Use password instead" reads
     # as a login prompt that ignores you — which is exactly how it was read.
-    proc = _open_fullscreen(f"http://127.0.0.1:{port}/scan?mode={mode}")
+    # On a Mac the picture comes from G.I.L.'s own camera (the one permission the person has to give), not from the browser.
+    camera_started_here = _start_app_camera()
+    source = "&source=app" if camera_started_here is not None else ""
+    proc = _open_fullscreen(f"http://127.0.0.1:{port}/scan?mode={mode}{source}")
 
     name = None
     try:
@@ -220,6 +231,7 @@ def _run_scanner(mode: str = "identify", enroll_name: str = "",
         except Exception:
             pass
         _close(proc)
+        _stop_app_camera(camera_started_here)
 
     # The cancel flag is authoritative at the end too, in case a match was
     # already in hand when the button was pressed.
@@ -231,6 +243,55 @@ def _run_scanner(mode: str = "identify", enroll_name: str = "",
     else:
         log.info("biometric login found no match — falling back to password")
     return name
+
+
+def _app_camera_picture() -> bytes | None:
+    """The newest picture from G.I.L.'s own camera process (a Mac), if it is running — else None."""
+    try:
+        import gesture_service
+        if not gesture_service.viewer_alive():
+            return None
+        return gesture_service.FRAME_FILE.read_bytes()
+    except Exception:
+        return None
+
+
+def _app_camera_state() -> dict:
+    """What G.I.L.'s own camera process last said (phase and message) — the scan page waits while it asks for permission."""
+    try:
+        import gesture_service
+        st = gesture_service.read_status()
+        fresh = time.time() - float(st.get("ts") or 0) < 6
+        return {"phase": st.get("phase") if fresh else "", "msg": st.get("msg") if fresh else ""}
+    except Exception:
+        return {"phase": "", "msg": ""}
+
+
+def _start_app_camera():
+    """On a Mac: make sure G.I.L.'s own camera is running for the scan. Returns True if this started it (so it is stopped after),
+    False if it was already running, None when this is not a Mac or the camera can't run (the page then uses the browser's)."""
+    try:
+        from gilplat import IS_MAC
+        if not IS_MAC:
+            return None
+        import gesture_service
+        svc = gesture_service.get()
+        if svc.is_on():
+            return False
+        svc.start(implicit=True)
+        return True if svc.is_on() else None
+    except Exception:
+        log.debug("could not start the app camera for the scan", exc_info=True)
+        return None
+
+
+def _stop_app_camera(started_here) -> None:
+    if started_here:
+        try:
+            import gesture_service
+            gesture_service.get().camera_window_closed()       # stops it only if the scan is what started it
+        except Exception:
+            log.debug("could not stop the app camera after the scan", exc_info=True)
 
 
 def _open_fullscreen(url: str):

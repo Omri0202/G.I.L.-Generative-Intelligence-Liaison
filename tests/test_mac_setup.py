@@ -701,7 +701,7 @@ class TestSetupInTheSelfCheck(_Data):
     def test_the_page_and_the_api_are_served(self):
         self.assertEqual(setup_flow.pages(), {"/setup": setup_flow.PAGE})
         self.assertTrue(setup_flow.PAGE.is_file())
-        self.assertEqual(sorted(setup_flow.api()), ["setup_do", "setup_goto", "setup_skip", "setup_state"])
+        self.assertEqual(sorted(setup_flow.api()), ["mac_send_report", "setup_do", "setup_goto", "setup_skip", "setup_state"])
         from mac import backend
         be = backend.MacBackend()
         self.assertIn("setup_state", be.hub_api())

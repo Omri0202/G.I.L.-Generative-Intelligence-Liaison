@@ -67,7 +67,7 @@ jobs:
       - name: Tests (macOS faked, real libraries)
         run: >
           python -m pytest tests/test_gestures.py tests/test_mac_core.py tests/test_mac_app.py tests/test_mac_integration.py
-          tests/test_mac_setup.py tests/test_mac_desktop.py tests/test_mac_shared.py tests/test_mac_engine.py tests/test_mac_boot.py tests/test_fastserver.py
+          tests/test_mac_setup.py tests/test_mac_desktop.py tests/test_mac_shared.py tests/test_mac_engine.py tests/test_mac_boot.py tests/test_mac_report.py tests/test_mac_buildinfo.py tests/test_fastserver.py
           tests/test_mac_packaging.py -q
 
       # These only run on a real Mac: they check the assumptions the fakes are built on (the shape of ioreg's answer, that the
@@ -75,6 +75,29 @@ jobs:
       - name: Tests on the real Mac
         if: ${{ !cancelled() }}      # (a failure above must not hide what the real Mac says here)
         run: python -m pytest tests/test_mac_real.py -v
+
+      # The address the one-click problem report opens an email to. It is NOT in the source (this repository is public): it is the
+      # repository variable GIL_HELPER_EMAIL, written into the copy of the app that is built here. Without the variable the build
+      # simply names nobody.
+      - name: Put the report address into this build
+        env:
+          GIL_HELPER_EMAIL: ${{ vars.GIL_HELPER_EMAIL }}
+        run: |
+          python - <<'PY'
+          import os, pathlib, re
+          address = os.environ.get("GIL_HELPER_EMAIL", "").strip()
+          if not address:
+              print("no report address set: this build names nobody")
+          elif not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", address):
+              raise SystemExit("GIL_HELPER_EMAIL is not an email address")
+          else:
+              path = pathlib.Path("mac/helper.py")
+              text = path.read_text(encoding="utf-8")
+              line = 'HELPER_EMAIL = ""'
+              assert text.count(line) == 1, "mac/helper.py has no empty HELPER_EMAIL line"
+              path.write_text(text.replace(line, "HELPER_EMAIL = " + repr(address)), encoding="utf-8")
+              print("the report address is built into this app")
+          PY
 
       - name: Build GIL.app
         id: build
@@ -118,6 +141,21 @@ jobs:
           GIL_DATA_DIR="$RUNNER_TEMP/gil-face" GIL_LOG_DIR="$RUNNER_TEMP/gil-face" "$APP" --face-test faces.jpg | tee face-test.txt
           grep -q "recognised again: status=match" face-test.txt
 
+      # The first person to try the app found GIL missing from macOS's Privacy lists. macOS lists an app only after the app has asked,
+      # and the app's pyobjc wrapper for one of the questions is not bundled: the question is asked through the system library instead.
+      - name: Permissions, read and asked through the system library
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          APP=dist-mac/GIL.app/Contents/MacOS/GIL
+          GIL_DATA_DIR="$RUNNER_TEMP/gil-perm" GIL_LOG_DIR="$RUNNER_TEMP/gil-perm" "$APP" --permissions-test | tee permissions-test.txt
+
+      # The one-click problem report, made for real by the built app (not copied, shown or emailed here).
+      - name: The one-click problem report
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          APP=dist-mac/GIL.app/Contents/MacOS/GIL
+          GIL_DATA_DIR="$RUNNER_TEMP/gil-rep" GIL_LOG_DIR="$RUNNER_TEMP/gil-rep" "$APP" --make-report --print 1 | tee report-test.txt
+
       - name: Open the menu-bar app for a few seconds (best effort)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         continue-on-error: true      # a headless build machine may not give an app a menu bar; the log tells
@@ -130,7 +168,7 @@ jobs:
         if: always()
         run: |
           mkdir -p evidence
-          cp -f self-check.txt camera-*.txt smoke.txt face-test.txt evidence/ 2>/dev/null || true
+          cp -f self-check.txt camera-*.txt smoke.txt face-test.txt permissions-test.txt report-test.txt evidence/ 2>/dev/null || true
           cp -R "$HOME/Library/Logs/GIL" evidence/logs 2>/dev/null || true
           cp mac/READ-ME-FIRST.txt dist-mac/ 2>/dev/null || true
 
