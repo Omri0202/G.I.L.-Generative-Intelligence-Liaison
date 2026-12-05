@@ -373,8 +373,9 @@ def main(argv: list[str] | None = None) -> int:
     if "--camera-worker" in argv:
         from . import paths
         paths.setup_environment()
-        if paths.is_frozen():
-            write_output_to_log("camera.log")        # (no terminal here: what the camera process says would be lost)
+        if paths.is_frozen() and "--source" not in argv:
+            write_output_to_log("camera.log")        # (no terminal here: what the camera process says would be lost; a test run
+                                                     #  with --source wants its words on the screen, where the build reads them)
         from . import camera_worker
         return camera_worker.main(argv)
     if any(flag in argv for flag in ("--self-check", "--version", "--face-test", "--permissions-test", "--make-report")):

@@ -572,6 +572,12 @@ class TestTheCameraProcessWritesDownWhatItDoes(_Home):
             mac_app.main(["--camera-worker"])
         w.assert_called_once_with("camera.log")
 
+    def test_a_test_run_with_a_picture_keeps_talking_to_the_screen_because_the_build_reads_it_there(self):
+        with patch.object(mac_app, "write_output_to_log") as w, patch.object(paths, "is_frozen", lambda: True), \
+                patch.object(cw, "main", return_value=0):
+            mac_app.main(["--camera-worker", "--source", "blank.png", "--max-seconds", "45"])
+        w.assert_not_called()
+
 
 class TestTheFaceScanUsesTheAppsOwnCamera(_Home):
     """The first person's face registration failed. The scan page asked the BROWSER for the camera, which needs a second permission
